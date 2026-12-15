@@ -1,0 +1,875 @@
+import * as THREE from 'three';
+import type {
+  CharacterId,
+  CharacterPose,
+  CharacterRig,
+  GraphicsSettings,
+  HotspotAnchor,
+  HotspotDefinition,
+  ProjectedHotspot,
+  SceneBuilderResult,
+  StoryState,
+  Vec3,
+} from '../types';
+import { createCharacterRig } from '../art/characters';
+import { updateCharacterRigAnimation } from '../art/characterAnimations';
+import { createSkyDomeMesh, type SkyDomeController } from '../art/shaders';
+import { evaluateCondition } from '../story/StoryEngine';
+import { CameraController } from './CameraController';
+import { getParticlePresetForSky, ParticleSystem } from './ParticleSystem';
+import { RewindFX } from './RewindFX';
+
+export interface GameEngineCallbacks {
+  onHotspotsUpdated?: (hotspots: ProjectedHotspot[]) => void;
+  onInteractHotspot?: (hotspotId: string) => void;
+  onFootstep?: () => void;
+  onRewindIntensity?: (intensity: number) => void;
+}
+
+const PLAYER_RADIUS = 0.38;
+const WALK_SPEED = 3.6;
+const SPRINT_SPEED = 4.9;
+const CAMERA_KEY_ORBIT_SPEED = 1.9;
+const POINTER_ORBIT_SENSITIVITY = 0.0055;
+const HOTSPOT_PROJECT_RANGE = 8.0;
+const HOTSPOT_INTERACT_RADIUS = 2.6;
+const FOOTSTEP_STRIDE_METERS = 1.25;
+const BASE_CAMERA_FOV = 48;
+
+function shortestAngleDelta(from: number, to: number): number {
+  let diff = (to - from) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+function disposeMaterial(material: THREE.Material): void {
+  const matRecord = material as unknown as Record<string, unknown>;
+  for (const value of Object.values(matRecord)) {
+    if (value && typeof value === 'object' && 'isTexture' in value) {
+      (value as THREE.Texture).dispose();
+    }
+  }
+  material.dispose();
+}
+
+function disposeObject3DResources(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      for (const m of mat) {
+        disposeMaterial(m);
+      }
+    } else if (mat) {
+      disposeMaterial(mat);
+    }
+  });
+}
+
+export class GameEngine {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly callbacks: GameEngineCallbacks;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly peytonRig: CharacterRig;
+  private readonly cameraController: CameraController;
+  private readonly particleSystem: ParticleSystem;
+  private readonly rewindFX: RewindFX;
+  private readonly lightningLight: THREE.DirectionalLight;
+
+  private currentScene: SceneBuilderResult | null = null;
+  private skyDome: SkyDomeController | null = null;
+  private storyState: StoryState | null = null;
+  private hotspotsMeta: Record<string, HotspotDefinition> = {};
+
+  private viewportWidth = 1280;
+  private viewportHeight = 720;
+
+  private readonly pressedKeys = new Set<string>();
+  private isPointerDragging = false;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
+  private pointerLastX = 0;
+  private pointerLastY = 0;
+  private pointerTotalDrag = 0;
+  private activePointerId: number | null = null;
+
+  private movementEnabled = true;
+  private paused = false;
+  private overridePose: CharacterPose | null = null;
+
+  private titleOrbitEnabled = false;
+  private titleAnchor: Vec3 = { x: 0, y: 0, z: 0 };
+
+  private momentOfCalmProgress: number | null = null;
+  private activeHotspotId: string | null = null;
+
+  private lastProjectedHotspots: ProjectedHotspot[] = [];
+  private emittedEmptyHotspots = false;
+
+  private rafId = 0;
+  private lastTimestamp = 0;
+  private elapsed = 0;
+  private strideAccum = 0;
+  private disposed = false;
+
+  private resizeObserver: ResizeObserver | null = null;
+
+  private readonly tempVec = new THREE.Vector3();
+  private readonly tempProj = new THREE.Vector3();
+
+  private readonly handleKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    const code = e.code;
+    this.pressedKeys.add(code);
+
+    if (
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
+  };
+
+  private readonly handleKeyUp = (e: KeyboardEvent): void => {
+    this.pressedKeys.delete(e.code);
+  };
+
+  private readonly handleWindowBlur = (): void => {
+    this.pressedKeys.clear();
+    this.isPointerDragging = false;
+    this.activePointerId = null;
+  };
+
+  private readonly handleResize = (): void => {
+    this.syncViewportSize();
+  };
+
+  private readonly handlePointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 && e.button !== 2) return;
+    this.activePointerId = e.pointerId;
+    this.isPointerDragging = true;
+    this.pointerDownX = e.clientX;
+    this.pointerDownY = e.clientY;
+    this.pointerLastX = e.clientX;
+    this.pointerLastY = e.clientY;
+    this.pointerTotalDrag = 0;
+  };
+
+  private readonly handlePointerMove = (e: PointerEvent): void => {
+    if (!this.isPointerDragging || this.activePointerId !== e.pointerId) return;
+    if (this.paused || !this.movementEnabled) return;
+    const dx = e.clientX - this.pointerLastX;
+    const dy = e.clientY - this.pointerLastY;
+    this.pointerLastX = e.clientX;
+    this.pointerLastY = e.clientY;
+    this.pointerTotalDrag += Math.hypot(dx, dy);
+
+    if (this.cameraController.getMode() === 'follow') {
+      this.cameraController.orbitBy(
+        -dx * POINTER_ORBIT_SENSITIVITY,
+        dy * POINTER_ORBIT_SENSITIVITY * 0.65,
+      );
+    }
+  };
+
+  private readonly handlePointerUp = (e: PointerEvent): void => {
+    if (this.activePointerId !== e.pointerId) return;
+    const wasClick =
+      this.pointerTotalDrag < 6 &&
+      Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6 &&
+      e.button === 0;
+
+    this.isPointerDragging = false;
+    this.activePointerId = null;
+
+    if (wasClick) {
+      this.tryClickProjectedHotspot(e.clientX, e.clientY);
+    }
+  };
+
+  private readonly handlePointerCancel = (): void => {
+    this.isPointerDragging = false;
+    this.activePointerId = null;
+  };
+
+  constructor(canvas: HTMLCanvasElement, callbacks: GameEngineCallbacks = {}) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    this.scene = new THREE.Scene();
+
+    const initW = Math.max(1, canvas.clientWidth || window.innerWidth || 1280);
+    const initH = Math.max(1, canvas.clientHeight || window.innerHeight || 720);
+    this.viewportWidth = initW;
+    this.viewportHeight = initH;
+
+    this.camera = new THREE.PerspectiveCamera(BASE_CAMERA_FOV, initW / initH, 0.1, 260);
+    this.renderer.setSize(initW, initH, false);
+
+    this.peytonRig = createCharacterRig('peyton');
+    this.peytonRig.root.name = 'PeytonRig';
+    this.scene.add(this.peytonRig.root);
+
+    this.lightningLight = new THREE.DirectionalLight(0xcfe4ff, 0);
+    this.lightningLight.position.set(12, 24, 8);
+    this.scene.add(this.lightningLight);
+
+    this.cameraController = new CameraController(this.camera);
+    this.particleSystem = new ParticleSystem(this.scene, {
+      onLightningFlash: (intensity) => {
+        this.lightningLight.intensity = intensity * 2.2;
+      },
+    });
+    this.rewindFX = new RewindFX((intensity) => {
+      if (!this.disposed) {
+        this.callbacks.onRewindIntensity?.(intensity);
+      }
+    });
+
+    this.bindEvents();
+    this.syncViewportSize();
+
+    this.lastTimestamp = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  public loadScene(
+    sceneResult: SceneBuilderResult,
+    storyState: StoryState,
+    hotspotsMeta: Record<string, HotspotDefinition>,
+  ): void {
+    if (this.disposed) return;
+
+    this.cleanupActiveScene();
+
+    this.currentScene = sceneResult;
+    this.storyState = storyState;
+    this.hotspotsMeta = hotspotsMeta;
+    this.momentOfCalmProgress = null;
+    this.cameraController.setMomentOfCalmCamera(null);
+    this.cameraController.setDialogueFocus(null, this.peytonRig.root.position, null);
+
+    this.scene.add(sceneResult.group);
+
+    this.skyDome = createSkyDomeMesh(sceneResult.skyPreset);
+    this.skyDome.mesh.name = 'SkyDome';
+    this.scene.add(this.skyDome.mesh);
+
+    this.particleSystem.setPreset(getParticlePresetForSky(sceneResult.skyPreset));
+
+    this.peytonRig.root.position.set(
+      sceneResult.spawnPoint.x,
+      sceneResult.spawnPoint.y,
+      sceneResult.spawnPoint.z,
+    );
+    this.peytonRig.root.rotation.y = sceneResult.spawnYaw;
+    this.overridePose = null;
+    this.peytonRig.setPose('idle');
+
+    // Align follow camera behind Peyton's initial facing direction
+    this.cameraController.snapToFollow(
+      this.peytonRig.root.position,
+      sceneResult.spawnYaw + Math.PI,
+    );
+
+    sceneResult.applyVisualState(storyState);
+    this.updateProjectedHotspots();
+  }
+
+  public updateHotspotsMeta(
+    hotspotsMeta: Record<string, HotspotDefinition>,
+    storyState: StoryState,
+  ): void {
+    this.hotspotsMeta = hotspotsMeta;
+    this.storyState = storyState;
+    this.currentScene?.applyVisualState(storyState);
+    this.updateProjectedHotspots();
+  }
+
+  public setMovementEnabled(enabled: boolean): void {
+    this.movementEnabled = enabled;
+    if (!enabled) {
+      this.pressedKeys.clear();
+      this.isPointerDragging = false;
+      this.activePointerId = null;
+    }
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.pressedKeys.clear();
+      this.isPointerDragging = false;
+      this.activePointerId = null;
+    }
+  }
+
+  public setPeytonPose(pose: CharacterPose | null): void {
+    this.overridePose = pose;
+    if (pose) {
+      this.peytonRig.setPose(pose);
+    }
+  }
+
+  public getPlayerPosition(): Vec3 {
+    const p = this.peytonRig.root.position;
+    return { x: p.x, y: p.y, z: p.z };
+  }
+
+  public setPlayerPosition(pos: Vec3): void {
+    this.peytonRig.root.position.set(pos.x, pos.y, pos.z);
+    this.resolveCollisions();
+    this.cameraController.snapToFollow(this.peytonRig.root.position);
+    this.updateProjectedHotspots();
+  }
+
+  public setActiveHotspot(hotspotId: string | null): void {
+    this.activeHotspotId = hotspotId;
+  }
+
+  public setDialogueFocus(
+    target: CharacterId | 'hotspot' | 'wide' | THREE.Vector3 | Vec3 | null,
+    mode: 'speaker' | 'wide' | null = 'speaker',
+  ): void {
+    if (!target || !mode) {
+      this.cameraController.setDialogueFocus(null, this.peytonRig.root.position, null);
+      this.peytonRig.lookTarget = null;
+      return;
+    }
+
+    const peytonPos = this.peytonRig.root.position;
+
+    if (target === 'wide') {
+      const anchor = this.findHotspotAnchor(this.activeHotspotId);
+      const rawPos = anchor
+        ? new THREE.Vector3(anchor.position.x, anchor.position.y, anchor.position.z)
+        : peytonPos.clone().add(new THREE.Vector3(0, 0, -2));
+      const fallbackPos = rawPos.clone();
+      fallbackPos.y = Math.max(0, rawPos.y - 1.2);
+      this.cameraController.setDialogueFocus(fallbackPos, peytonPos, 'wide');
+      this.peytonRig.lookTarget = null;
+      return;
+    }
+
+    if (target === 'hotspot') {
+      const anchor = this.findHotspotAnchor(this.activeHotspotId);
+      if (anchor) {
+        const rawFocus = anchor.cameraTarget
+          ? new THREE.Vector3(anchor.cameraTarget.x, anchor.cameraTarget.y, anchor.cameraTarget.z)
+          : new THREE.Vector3(anchor.position.x, anchor.position.y, anchor.position.z);
+        const camFocus = rawFocus.clone();
+        camFocus.y = Math.max(-0.25, rawFocus.y - 1.35);
+        this.cameraController.setDialogueFocus(camFocus, peytonPos, mode);
+        this.peytonRig.lookTarget = rawFocus.clone();
+      }
+      return;
+    }
+
+    if (typeof target === 'string') {
+      if (target === 'peyton') {
+        // Frame Peyton from in front when she speaks solo
+        const forward = new THREE.Vector3(
+          Math.sin(this.peytonRig.root.rotation.y),
+          0,
+          Math.cos(this.peytonRig.root.rotation.y),
+        );
+        const frontTarget = peytonPos.clone().addScaledVector(forward, 1.6);
+        this.cameraController.setDialogueFocus(peytonPos, frontTarget, 'speaker');
+        this.peytonRig.lookTarget = null;
+        return;
+      }
+
+      const npcRig = this.currentScene?.npcRigs[target];
+      if (npcRig) {
+        const npcPos = npcRig.root.position.clone();
+        this.cameraController.setDialogueFocus(npcPos, peytonPos, mode);
+        this.peytonRig.lookTarget = npcPos.clone().setY(npcPos.y + 1.5);
+        return;
+      }
+
+      const anchor = this.findHotspotAnchor(this.activeHotspotId);
+      if (anchor) {
+        const rawPos = new THREE.Vector3(anchor.position.x, anchor.position.y, anchor.position.z);
+        const pos = rawPos.clone();
+        pos.y = Math.max(-0.25, rawPos.y - 1.35);
+        this.cameraController.setDialogueFocus(pos, peytonPos, mode);
+        this.peytonRig.lookTarget = rawPos;
+      }
+      return;
+    }
+
+    const vec =
+      target instanceof THREE.Vector3 ? target : new THREE.Vector3(target.x, target.y, target.z);
+    this.cameraController.setDialogueFocus(vec, peytonPos, mode);
+    this.peytonRig.lookTarget = vec.clone();
+  }
+
+  public setMomentOfCalmProgress(t: number | null): void {
+    this.momentOfCalmProgress = t;
+    if (t === null || !this.currentScene) {
+      this.cameraController.setMomentOfCalmCamera(null);
+      return;
+    }
+    const camState = this.currentScene.momentOfCalmCamera(THREE.MathUtils.clamp(t, 0, 1));
+    this.cameraController.setMomentOfCalmCamera(camState);
+  }
+
+  public setTitleOrbit(enabled: boolean, anchor?: Vec3): void {
+    this.titleOrbitEnabled = enabled;
+    if (anchor) {
+      this.titleAnchor = anchor;
+    } else if (this.currentScene) {
+      this.titleAnchor = this.currentScene.spawnPoint;
+    }
+    this.cameraController.setTitleOrbit(enabled, this.titleAnchor, this.elapsed);
+  }
+
+  public setRewindActive(active: boolean): void {
+    this.rewindFX.setActive(active);
+    if (active) {
+      const origin = this.peytonRig.root.position.clone();
+      origin.y += 1.05;
+      this.particleSystem.emitRewindRibbonBurst(origin);
+    }
+  }
+
+  public triggerRewindPulse(origin?: Vec3): void {
+    this.rewindFX.triggerPulse(0.95);
+    const burstOrigin = origin
+      ? new THREE.Vector3(origin.x, origin.y, origin.z)
+      : this.peytonRig.root.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+    this.particleSystem.emitRewindRibbonBurst(burstOrigin);
+  }
+
+  public setGraphicsSettings(settings: Partial<GraphicsSettings>): void {
+    if (this.disposed) return;
+
+    if (settings.quality !== undefined) {
+      const maxDpr = settings.quality === 'high' ? 2 : 1.25;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    }
+    if (settings.shadows !== undefined) {
+      this.renderer.shadowMap.enabled = settings.shadows;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  public triggerPrimaryInteract(): void {
+    if (this.disposed || this.paused) return;
+    const nearest = this.lastProjectedHotspots.find((h) => h.isNearest);
+    if (nearest) {
+      this.activeHotspotId = nearest.id;
+      this.callbacks.onInteractHotspot?.(nearest.id);
+    }
+  }
+
+  public interactWithHotspot(hotspotId: string): void {
+    if (this.disposed || this.paused) return;
+    this.activeHotspotId = hotspotId;
+    this.callbacks.onInteractHotspot?.(hotspotId);
+  }
+
+  public getProjectedHotspots(): ProjectedHotspot[] {
+    return this.lastProjectedHotspots;
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.rafId !== 0) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+
+    this.unbindEvents();
+    this.cleanupActiveScene();
+
+    this.peytonRig.dispose();
+    this.particleSystem.dispose();
+    this.rewindFX.reset();
+
+    this.scene.remove(this.peytonRig.root);
+    this.scene.remove(this.lightningLight);
+
+    disposeObject3DResources(this.scene);
+    this.renderer.dispose();
+  }
+
+  private readonly loop = (now: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const rawDt = (now - this.lastTimestamp) / 1000;
+    this.lastTimestamp = now;
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.08);
+
+    if (!this.paused) {
+      this.elapsed += dt;
+      this.stepSimulation(dt);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private stepSimulation(dt: number): void {
+    const mode = this.cameraController.getMode();
+
+    if (this.titleOrbitEnabled) {
+      this.cameraController.setTitleOrbit(true, this.titleAnchor, this.elapsed);
+    } else if (this.momentOfCalmProgress !== null && this.currentScene) {
+      const camState = this.currentScene.momentOfCalmCamera(
+        THREE.MathUtils.clamp(this.momentOfCalmProgress, 0, 1),
+      );
+      this.cameraController.setMomentOfCalmCamera(camState);
+    }
+
+    // Q / C keyboard camera orbit during free-roam (leaving E dedicated to Interact)
+    if (mode === 'follow' && this.movementEnabled) {
+      if (this.pressedKeys.has('KeyQ')) {
+        this.cameraController.orbitBy(CAMERA_KEY_ORBIT_SPEED * dt, 0);
+      }
+      if (this.pressedKeys.has('KeyC')) {
+        this.cameraController.orbitBy(-CAMERA_KEY_ORBIT_SPEED * dt, 0);
+      }
+    }
+
+    // Player movement
+    let moveSpeed = 0;
+    if (this.currentScene && this.movementEnabled && mode === 'follow') {
+      moveSpeed = this.updatePlayerMovement(dt);
+    }
+
+    if (moveSpeed <= 0.05) {
+      this.peytonRig.setPose(this.overridePose ?? 'idle');
+      this.strideAccum = 0;
+    } else {
+      this.peytonRig.setPose('walk');
+    }
+
+    updateCharacterRigAnimation(this.peytonRig, dt, this.elapsed, moveSpeed);
+
+    if (this.currentScene && this.storyState) {
+      this.currentScene.update(dt, this.elapsed, this.storyState);
+    }
+
+    this.updateSkyDomeTime();
+    this.particleSystem.update(dt, this.elapsed, this.peytonRig.root.position);
+
+    this.cameraController.update(dt, this.elapsed, this.peytonRig.root.position);
+    this.rewindFX.update(dt, this.elapsed, this.camera, BASE_CAMERA_FOV);
+
+    this.updateProjectedHotspots();
+  }
+
+  private updatePlayerMovement(dt: number): number {
+    let forwardInput = 0;
+    let rightInput = 0;
+
+    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) forwardInput += 1;
+    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) forwardInput -= 1;
+    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) rightInput += 1;
+    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) rightInput -= 1;
+
+    if (forwardInput === 0 && rightInput === 0) {
+      return 0;
+    }
+
+    const yaw = this.cameraController.getCameraYaw();
+    const camForwardX = -Math.sin(yaw);
+    const camForwardZ = -Math.cos(yaw);
+    const camRightX = Math.cos(yaw);
+    const camRightZ = -Math.sin(yaw);
+
+    let moveX = camForwardX * forwardInput + camRightX * rightInput;
+    let moveZ = camForwardZ * forwardInput + camRightZ * rightInput;
+    const len = Math.hypot(moveX, moveZ);
+    if (len < 0.0001) return 0;
+
+    moveX /= len;
+    moveZ /= len;
+
+    const sprinting =
+      this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight');
+    const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
+
+    const prevX = this.peytonRig.root.position.x;
+    const prevZ = this.peytonRig.root.position.z;
+
+    this.peytonRig.root.position.x += moveX * speed * dt;
+    this.peytonRig.root.position.z += moveZ * speed * dt;
+
+    this.resolveCollisions();
+
+    const movedDist = Math.hypot(
+      this.peytonRig.root.position.x - prevX,
+      this.peytonRig.root.position.z - prevZ,
+    );
+
+    const targetYaw = Math.atan2(moveX, moveZ);
+    this.peytonRig.root.rotation.y +=
+      shortestAngleDelta(this.peytonRig.root.rotation.y, targetYaw) *
+      Math.min(1, dt * 11);
+
+    this.strideAccum += movedDist;
+    if (this.strideAccum >= FOOTSTEP_STRIDE_METERS) {
+      this.strideAccum -= FOOTSTEP_STRIDE_METERS;
+      this.callbacks.onFootstep?.();
+    }
+
+    return movedDist / Math.max(dt, 0.0001);
+  }
+
+  private resolveCollisions(): void {
+    if (!this.currentScene) return;
+
+    const pos = this.peytonRig.root.position;
+    const { colliders, bounds } = this.currentScene;
+
+    for (let iter = 0; iter < 2; iter++) {
+      for (const box of colliders) {
+        const closestX = THREE.MathUtils.clamp(pos.x, box.minX, box.maxX);
+        const closestZ = THREE.MathUtils.clamp(pos.z, box.minZ, box.maxZ);
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq > 0 && distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+          const dist = Math.sqrt(distSq);
+          const push = PLAYER_RADIUS - dist;
+          pos.x += (dx / dist) * push;
+          pos.z += (dz / dist) * push;
+        } else if (distSq === 0) {
+          // Center inside AABB: push out along nearest face
+          const left = pos.x - box.minX;
+          const right = box.maxX - pos.x;
+          const top = pos.z - box.minZ;
+          const bottom = box.maxZ - pos.z;
+          const minPen = Math.min(left, right, top, bottom);
+
+          if (minPen === left) pos.x = box.minX - PLAYER_RADIUS;
+          else if (minPen === right) pos.x = box.maxX + PLAYER_RADIUS;
+          else if (minPen === top) pos.z = box.minZ - PLAYER_RADIUS;
+          else pos.z = box.maxZ + PLAYER_RADIUS;
+        }
+      }
+
+      pos.x = THREE.MathUtils.clamp(
+        pos.x,
+        bounds.minX + PLAYER_RADIUS,
+        bounds.maxX - PLAYER_RADIUS,
+      );
+      pos.z = THREE.MathUtils.clamp(
+        pos.z,
+        bounds.minZ + PLAYER_RADIUS,
+        bounds.maxZ - PLAYER_RADIUS,
+      );
+    }
+  }
+
+  private updateProjectedHotspots(): void {
+    if (!this.currentScene || !this.storyState) return;
+
+    const mode = this.cameraController.getMode();
+    if (mode !== 'follow' || !this.movementEnabled) {
+      if (!this.emittedEmptyHotspots) {
+        this.lastProjectedHotspots = [];
+        this.emittedEmptyHotspots = true;
+        this.callbacks.onHotspotsUpdated?.([]);
+      }
+      return;
+    }
+
+    const playerPos = this.peytonRig.root.position;
+    const projected: ProjectedHotspot[] = [];
+
+    let nearestIndex = -1;
+    let nearestDistance = Infinity;
+
+    for (const anchor of this.currentScene.hotspots) {
+      const meta = this.hotspotsMeta[anchor.id];
+      if (!meta) continue;
+      if (meta.oneShotFlag && Boolean(this.storyState.flags[meta.oneShotFlag])) continue;
+      if (!evaluateCondition(meta.condition, this.storyState)) continue;
+
+      this.tempVec.set(anchor.position.x, anchor.position.y, anchor.position.z);
+      const distance = playerPos.distanceTo(this.tempVec);
+      if (distance > HOTSPOT_PROJECT_RANGE) continue;
+
+      this.tempProj.copy(this.tempVec).project(this.camera);
+      const inFront = this.tempProj.z >= -1 && this.tempProj.z <= 1;
+      const screenX = (this.tempProj.x * 0.5 + 0.5) * this.viewportWidth;
+      const screenY = (-this.tempProj.y * 0.5 + 0.5) * this.viewportHeight;
+      const visible =
+        inFront &&
+        screenX >= -48 &&
+        screenX <= this.viewportWidth + 48 &&
+        screenY >= -48 &&
+        screenY <= this.viewportHeight + 48;
+
+      const interactRadius = Math.max(HOTSPOT_INTERACT_RADIUS, anchor.radius || 0);
+      const idx = projected.length;
+
+      projected.push({
+        id: anchor.id,
+        label: meta.label,
+        action: meta.action,
+        screenX,
+        screenY,
+        distance,
+        isNearest: false,
+        isMomentOfCalm: Boolean(meta.isMomentOfCalm),
+        isExit: Boolean(meta.isExitToNextAct),
+        visible,
+      });
+
+      if (visible && distance <= interactRadius && distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = idx;
+      }
+    }
+
+    if (nearestIndex >= 0) {
+      projected[nearestIndex].isNearest = true;
+    }
+
+    projected.sort((a, b) => a.distance - b.distance);
+    this.lastProjectedHotspots = projected;
+    this.emittedEmptyHotspots = projected.length === 0;
+    this.callbacks.onHotspotsUpdated?.(projected);
+  }
+
+  private tryClickProjectedHotspot(clientX: number, clientY: number): void {
+    if (this.paused || !this.movementEnabled || this.cameraController.getMode() !== 'follow') {
+      return;
+    }
+
+    const rect = this.canvas.getBoundingClientRect();
+    const clickX = clientX - rect.left;
+    const clickY = clientY - rect.top;
+
+    let best: ProjectedHotspot | null = null;
+    let bestScore = Infinity;
+
+    for (const h of this.lastProjectedHotspots) {
+      if (!h.visible) continue;
+      const pixelDist = Math.hypot(h.screenX - clickX, h.screenY - clickY);
+      if (pixelDist <= 46 && pixelDist < bestScore) {
+        bestScore = pixelDist;
+        best = h;
+      }
+    }
+
+    if (best) {
+      this.interactWithHotspot(best.id);
+    }
+  }
+
+  private findHotspotAnchor(hotspotId: string | null): HotspotAnchor | undefined {
+    if (!hotspotId || !this.currentScene) return undefined;
+    return this.currentScene.hotspots.find((h) => h.id === hotspotId);
+  }
+
+  private updateSkyDomeTime(): void {
+    this.skyDome?.update(this.elapsed, this.particleSystem.getLightningIntensity());
+  }
+
+  private cleanupActiveScene(): void {
+    if (this.currentScene) {
+      this.scene.remove(this.currentScene.group);
+      this.currentScene.dispose();
+      this.currentScene = null;
+    }
+
+    if (this.skyDome) {
+      this.scene.remove(this.skyDome.mesh);
+      this.skyDome.dispose();
+      this.skyDome = null;
+    }
+
+    this.particleSystem.clearPresetLayers();
+    this.lightningLight.intensity = 0;
+    this.lastProjectedHotspots = [];
+    this.emittedEmptyHotspots = false;
+  }
+
+  private syncViewportSize(): void {
+    if (this.disposed) return;
+    const width = Math.max(1, this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, this.canvas.clientHeight || this.canvas.parentElement?.clientHeight || window.innerHeight || 720);
+
+    if (width === this.viewportWidth && height === this.viewportHeight) return;
+
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('resize', this.handleResize);
+
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerCancel);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.syncViewportSize();
+      });
+      this.resizeObserver.observe(this.canvas);
+    }
+  }
+
+  private unbindEvents(): void {
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('resize', this.handleResize);
+
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerCancel);
+
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+  }
+}

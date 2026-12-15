@@ -84,6 +84,232 @@ const repeatedTextureCache = new Map<string, THREE.Texture>();
 const faceTextureCache = new Map<CharacterId, THREE.Texture>();
 const trackedTextures = new Set<THREE.Texture>();
 
+export interface PbrTextureBundle {
+  map: THREE.Texture;
+  normalMap?: THREE.Texture;
+  roughnessMap?: THREE.Texture;
+}
+
+const PBR_TEXTURE_IDS = new Set<PainterlyTextureId>([
+  'wood_floor',
+  'wood_pier',
+  'wood_porch',
+  'autumn_brick',
+  'club_brick',
+  'asphalt_wet',
+  'autumn_grass',
+  'concrete_rooftop',
+  'plaster_warm',
+  'leather_jacket',
+  'denim_fabric',
+  'rusty_metal',
+  'darkroom_tile',
+]);
+
+interface LoadedPbrBase {
+  map: THREE.Texture | null;
+  normalMap: THREE.Texture | null;
+  roughnessMap: THREE.Texture | null;
+}
+
+const pbrBaseCache = new Map<PainterlyTextureId, LoadedPbrBase>();
+const pbrLoadPromises = new Map<PainterlyTextureId, Promise<LoadedPbrBase | null>>();
+const pbrRepeatedCache = new Map<string, THREE.Texture>();
+const artImageLoadPromises = new Map<string, Promise<HTMLImageElement | null>>();
+let sharedTextureLoader: THREE.TextureLoader | null = null;
+let disposeGeneration = 0;
+
+function isBrowserImageEnvironment(): boolean {
+  return typeof document !== 'undefined' && typeof Image !== 'undefined';
+}
+
+function getTextureLoader(): THREE.TextureLoader {
+  if (!sharedTextureLoader) {
+    sharedTextureLoader = new THREE.TextureLoader();
+  }
+  return sharedTextureLoader;
+}
+
+function configureLoadedTexture(
+  tex: THREE.Texture,
+  colorSpace: THREE.ColorSpace,
+  repeatX = 1,
+  repeatY = 1,
+): THREE.Texture {
+  tex.colorSpace = colorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function loadSingleTexture(
+  url: string,
+  colorSpace: THREE.ColorSpace,
+  gen: number,
+): Promise<THREE.Texture | null> {
+  return new Promise((resolve) => {
+    try {
+      const loader = getTextureLoader();
+      loader.load(
+        url,
+        (tex) => {
+          if (gen !== disposeGeneration) {
+            tex.dispose();
+            resolve(null);
+            return;
+          }
+          configureLoadedTexture(tex, colorSpace, 1, 1);
+          trackedTextures.add(tex);
+          resolve(tex);
+        },
+        undefined,
+        () => {
+          resolve(null);
+        },
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function loadPbrBase(id: PainterlyTextureId): Promise<LoadedPbrBase | null> {
+  if (!PBR_TEXTURE_IDS.has(id) || !isBrowserImageEnvironment()) {
+    return Promise.resolve(null);
+  }
+
+  const cachedBase = pbrBaseCache.get(id);
+  if (cachedBase) {
+    return Promise.resolve(cachedBase);
+  }
+
+  const existingPromise = pbrLoadPromises.get(id);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const gen = disposeGeneration;
+  const basePath = `./textures/${id}`;
+  const promise = Promise.all([
+    loadSingleTexture(`${basePath}/diff.jpg`, THREE.SRGBColorSpace, gen),
+    loadSingleTexture(`${basePath}/nor.jpg`, THREE.NoColorSpace, gen),
+    loadSingleTexture(`${basePath}/rough.jpg`, THREE.NoColorSpace, gen),
+  ]).then(([map, normalMap, roughnessMap]) => {
+    if (gen !== disposeGeneration) {
+      map?.dispose();
+      normalMap?.dispose();
+      roughnessMap?.dispose();
+      return null;
+    }
+    if (!map && !normalMap && !roughnessMap) {
+      return null;
+    }
+    const base: LoadedPbrBase = { map, normalMap, roughnessMap };
+    pbrBaseCache.set(id, base);
+    return base;
+  });
+
+  pbrLoadPromises.set(id, promise);
+  return promise;
+}
+
+function getRepeatedPbrVariant(
+  id: PainterlyTextureId,
+  kind: 'diff' | 'nor' | 'rough',
+  baseTex: THREE.Texture,
+  repeatX: number,
+  repeatY: number,
+): THREE.Texture {
+  if (repeatX === 1 && repeatY === 1) {
+    baseTex.wrapS = THREE.RepeatWrapping;
+    baseTex.wrapT = THREE.RepeatWrapping;
+    baseTex.repeat.set(1, 1);
+    baseTex.anisotropy = 8;
+    return baseTex;
+  }
+
+  const cacheKey = `${id}:${kind}:${repeatX}:${repeatY}`;
+  const existing = pbrRepeatedCache.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const cloned = baseTex.clone();
+  cloned.colorSpace = baseTex.colorSpace;
+  cloned.wrapS = THREE.RepeatWrapping;
+  cloned.wrapT = THREE.RepeatWrapping;
+  cloned.repeat.set(repeatX, repeatY);
+  cloned.anisotropy = 8;
+  cloned.needsUpdate = true;
+  pbrRepeatedCache.set(cacheKey, cloned);
+  trackedTextures.add(cloned);
+  return cloned;
+}
+
+function loadArtImageElement(url: string): Promise<HTMLImageElement | null> {
+  if (!isBrowserImageEnvironment()) {
+    return Promise.resolve(null);
+  }
+  const existing = artImageLoadPromises.get(url);
+  if (existing) {
+    return existing;
+  }
+
+  const gen = disposeGeneration;
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (gen !== disposeGeneration) {
+          resolve(null);
+          return;
+        }
+        resolve(img);
+      };
+      img.onerror = () => {
+        resolve(null);
+      };
+      img.src = url;
+    } catch {
+      resolve(null);
+    }
+  });
+
+  artImageLoadPromises.set(url, promise);
+  return promise;
+}
+
+export function loadArtImageTexture(
+  url: string,
+  fallback: THREE.Texture,
+): THREE.Texture {
+  if (!isBrowserImageEnvironment()) {
+    return fallback;
+  }
+
+  let disposed = false;
+  const gen = disposeGeneration;
+  fallback.addEventListener('dispose', () => {
+    disposed = true;
+  });
+
+  void loadArtImageElement(url).then((img) => {
+    if (!img || disposed || gen !== disposeGeneration) {
+      return;
+    }
+    fallback.image = img;
+    fallback.colorSpace = THREE.SRGBColorSpace;
+    fallback.anisotropy = 8;
+    fallback.needsUpdate = true;
+  });
+
+  return fallback;
+}
+
 function hashString(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
@@ -1336,6 +1562,10 @@ export function getTexture(
     trackedTextures.add(base);
   }
 
+  base.userData.painterlyTextureId = id;
+  base.userData.repeatX = 1;
+  base.userData.repeatY = 1;
+
   if (repeatX === 1 && repeatY === 1) {
     base.wrapS = THREE.RepeatWrapping;
     base.wrapT = THREE.RepeatWrapping;
@@ -1353,10 +1583,84 @@ export function getTexture(
   cloned.wrapS = THREE.RepeatWrapping;
   cloned.wrapT = THREE.RepeatWrapping;
   cloned.repeat.set(repeatX, repeatY);
+  cloned.userData.painterlyTextureId = id;
+  cloned.userData.repeatX = repeatX;
+  cloned.userData.repeatY = repeatY;
   cloned.needsUpdate = true;
   repeatedTextureCache.set(key, cloned);
   trackedTextures.add(cloned);
   return cloned;
+}
+
+export function getPbrBundle(
+  id: PainterlyTextureId,
+  repeatX = 1,
+  repeatY = 1,
+): PbrTextureBundle {
+  const placeholder = getTexture(id, repeatX, repeatY);
+  const bundle: PbrTextureBundle = { map: placeholder };
+
+  if (!PBR_TEXTURE_IDS.has(id) || !isBrowserImageEnvironment()) {
+    return bundle;
+  }
+
+  const gen = disposeGeneration;
+  void loadPbrBase(id).then((base) => {
+    if (!base || gen !== disposeGeneration) {
+      return;
+    }
+    if (base.map) {
+      bundle.map = getRepeatedPbrVariant(id, 'diff', base.map, repeatX, repeatY);
+    }
+    if (base.normalMap) {
+      bundle.normalMap = getRepeatedPbrVariant(id, 'nor', base.normalMap, repeatX, repeatY);
+    }
+    if (base.roughnessMap) {
+      bundle.roughnessMap = getRepeatedPbrVariant(id, 'rough', base.roughnessMap, repeatX, repeatY);
+    }
+  });
+
+  return bundle;
+}
+
+export function attachRealPbrToMaterial(
+  mat: THREE.MeshStandardMaterial,
+  id: PainterlyTextureId,
+  repeatX = 1,
+  repeatY = 1,
+): void {
+  if (!PBR_TEXTURE_IDS.has(id) || !isBrowserImageEnvironment()) {
+    return;
+  }
+
+  let matDisposed = false;
+  const gen = disposeGeneration;
+  mat.addEventListener('dispose', () => {
+    matDisposed = true;
+  });
+
+  void loadPbrBase(id).then((base) => {
+    if (!base || matDisposed || gen !== disposeGeneration) {
+      return;
+    }
+    let updated = false;
+    if (base.map) {
+      mat.map = getRepeatedPbrVariant(id, 'diff', base.map, repeatX, repeatY);
+      updated = true;
+    }
+    if (base.normalMap) {
+      mat.normalMap = getRepeatedPbrVariant(id, 'nor', base.normalMap, repeatX, repeatY);
+      mat.normalScale.set(0.85, 0.85);
+      updated = true;
+    }
+    if (base.roughnessMap) {
+      mat.roughnessMap = getRepeatedPbrVariant(id, 'rough', base.roughnessMap, repeatX, repeatY);
+      updated = true;
+    }
+    if (updated) {
+      mat.needsUpdate = true;
+    }
+  });
 }
 
 interface FacePalette {
@@ -1795,7 +2099,7 @@ export function createCharcoalWallTexture(): THREE.Texture {
 
   const texture = finalizeCanvasTexture(canvas, false);
   trackedTextures.add(texture);
-  return texture;
+  return loadArtImageTexture('./art/mural_people_always_leave.jpg', texture);
 }
 
 export function createPosterTexture(
@@ -1817,10 +2121,25 @@ export function createPosterTexture(
   paintPosterArt(created.ctx, w, h, rand, title, subtitle, bg, accent, 'vinyl');
   const texture = finalizeCanvasTexture(created.canvas, false);
   trackedTextures.add(texture);
+
+  const upperTitle = title.toUpperCase();
+  const upperCombined = `${upperTitle} ${subtitle.toUpperCase()}`;
+  if (upperTitle.includes('STATIC')) {
+    return loadArtImageTexture('./art/poster_static_room.jpg', texture);
+  }
+  if (
+    upperCombined.includes('B-SIDE') ||
+    upperCombined.includes('SIDE B') ||
+    upperCombined.includes('PINEHAVEN')
+  ) {
+    return loadArtImageTexture('./art/poster_bside_vinyl.jpg', texture);
+  }
+
   return texture;
 }
 
 export function disposeAllTextures(): void {
+  disposeGeneration += 1;
   for (const texture of trackedTextures) {
     texture.dispose();
   }
@@ -1828,4 +2147,8 @@ export function disposeAllTextures(): void {
   baseTextureCache.clear();
   repeatedTextureCache.clear();
   faceTextureCache.clear();
+  pbrBaseCache.clear();
+  pbrRepeatedCache.clear();
+  pbrLoadPromises.clear();
+  artImageLoadPromises.clear();
 }

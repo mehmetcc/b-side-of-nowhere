@@ -16,12 +16,14 @@ import {
 } from '../art/shaders';
 import { createCharacterRig } from '../art/characters';
 import { updateCharacterRigAnimation } from '../art/characterAnimations';
-import {
-  createBenchOrCrate,
-  createLighthouse,
-  createPayphoneBooth,
-} from '../art/props';
+import { createBenchOrCrate, createLighthouse, createPayphoneBooth } from '../art/props';
 import { createVintageVan } from '../art/vehicles';
+import { loadGltfProp } from '../art/modelLoader';
+import {
+  createGlidingBirds,
+  createMooredSkiff,
+  createRainSplashRipples,
+} from '../art/livingWorld';
 
 function makeBumperStickerTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -421,6 +423,27 @@ export function buildAct3Scene(): SceneBuilderResult {
   fourTrackCyanLight.position.set(0.08, 0.04, -0.22);
   fourTrackGroup.add(fourTrackCyanLight);
 
+  // Amber hazard blinker lenses & spill lights on Mara's van
+  const hazardMat = createEmissiveGlowMaterial(0xff941a, 0);
+  const hazardOffsets: [number, number, number][] = [
+    [-0.73, 0.56, 2.16],
+    [0.73, 0.56, 2.16],
+    [-0.74, 0.6, -2.105],
+    [0.74, 0.6, -2.105],
+  ];
+  for (const [hx, hy, hz] of hazardOffsets) {
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 0.036), hazardMat);
+    lens.position.set(hx, hy, hz);
+    vanGroup.add(lens);
+  }
+  const hazardFrontLight = new THREE.PointLight(0xff8f1f, 0, 3.2, 1.8);
+  hazardFrontLight.position.set(0, 0.62, 2.45);
+  vanGroup.add(hazardFrontLight);
+
+  const hazardRearLight = new THREE.PointLight(0xff8f1f, 0, 3.0, 1.8);
+  hazardRearLight.position.set(0, 0.66, -2.42);
+  vanGroup.add(hazardRearLight);
+
   // -------------------------------------------------------------------------
   // 5. Flickering Glass Payphone Booth
   // -------------------------------------------------------------------------
@@ -564,6 +587,45 @@ export function buildAct3Scene(): SceneBuilderResult {
   const bhLight = new THREE.PointLight(0xffae4d, 1.4, 5.5, 1.7);
   bhLight.position.set(-2.0, 2.2, 0);
   boathouse.add(bhLight);
+
+  // Real Poly Haven industrial wall lamp on boathouse facade casting warm amber spill
+  const wallLampProp = loadGltfProp('industrial_wall_lamp', {
+    targetHeight: 0.36,
+    position: [-1.61, 2.08, 1.05],
+    rotationY: -Math.PI / 2,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  boathouse.add(wallLampProp);
+
+  const wallLampSpill = new THREE.SpotLight(
+    0xffaa44,
+    2.6,
+    7.5,
+    Math.PI * 0.34,
+    0.68,
+    1.45,
+  );
+  wallLampSpill.position.set(-1.82, 2.18, 1.05);
+  const wallLampTarget = new THREE.Object3D();
+  wallLampTarget.position.set(-2.9, 0.0, 1.35);
+  boathouse.add(wallLampTarget);
+  wallLampSpill.target = wallLampTarget;
+  boathouse.add(wallLampSpill);
+
+  const wallLampGlow = new THREE.PointLight(0xffae4d, 0.9, 4.0, 1.7);
+  wallLampGlow.position.set(-1.88, 2.15, 1.05);
+  boathouse.add(wallLampGlow);
+
+  // Poly Haven wooden barrels beside the boathouse & pier entrance
+  const barrelsProp = loadGltfProp('wooden_barrels_01', {
+    targetHeight: 0.92,
+    position: [7.25, 0, -5.2],
+    rotationY: Math.PI,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  group.add(barrelsProp);
 
   // -------------------------------------------------------------------------
   // 7. Coast Road Gate to KPINE 91.7 FM & Distant Bluff Radio Tower
@@ -776,7 +838,12 @@ export function buildAct3Scene(): SceneBuilderResult {
 
   // Glowing Amber Harbor Lamps along the pier + lighthouse walkway
   const harborLampMat = createEmissiveGlowMaterial(0xffbc5e, 1.85);
-  const harborLamps: { light: THREE.PointLight; baseIntensity: number; phase: number }[] = [];
+  const harborLamps: {
+    pivot: THREE.Group;
+    light: THREE.PointLight;
+    baseIntensity: number;
+    phase: number;
+  }[] = [];
 
   const addHarborLamp = (x: number, z: number, phase: number): void => {
     const post = new THREE.Mesh(
@@ -787,19 +854,23 @@ export function buildAct3Scene(): SceneBuilderResult {
     post.castShadow = true;
     group.add(post);
 
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 2.78, z);
+    group.add(pivot);
+
     const lanternHead = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 0.11, 0.28, 8),
       harborLampMat,
     );
-    lanternHead.position.set(x, 2.66, z);
-    group.add(lanternHead);
+    lanternHead.position.set(0, -0.12, 0);
+    pivot.add(lanternHead);
 
     const cap = new THREE.Mesh(
       new THREE.ConeGeometry(0.2, 0.14, 8),
       ironGateMat,
     );
-    cap.position.set(x, 2.86, z);
-    group.add(cap);
+    cap.position.set(0, 0.08, 0);
+    pivot.add(cap);
 
     const cone = createGodRayCone({
       color: 0xffba5c,
@@ -808,13 +879,13 @@ export function buildAct3Scene(): SceneBuilderResult {
       radiusBottom: 1.55,
       height: 2.5,
     });
-    cone.position.set(x, 1.38, z);
-    group.add(cone);
+    cone.position.set(0, -1.4, 0);
+    pivot.add(cone);
 
     const light = new THREE.PointLight(0xffb554, 1.65, 9.5, 1.55);
-    light.position.set(x, 2.55, z);
-    group.add(light);
-    harborLamps.push({ light, baseIntensity: 1.65, phase });
+    light.position.set(0, -0.23, 0);
+    pivot.add(light);
+    harborLamps.push({ pivot, light, baseIntensity: 1.65, phase });
   };
 
   addHarborLamp(-2.95, 2.4, 0.2);
@@ -822,6 +893,18 @@ export function buildAct3Scene(): SceneBuilderResult {
   addHarborLamp(-2.95, 9.8, 2.8);
   addHarborLamp(2.95, 12.6, 4.1);
   addHarborLamp(5.15, 8.6, 5.2);
+
+  // Expanding rain splash ripples across the rain-slick wooden pier planks
+  const pierRainRipples = createRainSplashRipples(
+    { minX: -2.85, maxX: 2.85, minZ: -2.6, maxZ: 13.4, y: 0 },
+    36,
+  );
+  group.add(pierRainRipples.group);
+
+  // Wooden coastal skiff moored alongside the west pier pilings
+  const mooredSkiff = createMooredSkiff([-4.02, -1.42, 4.25]);
+  mooredSkiff.group.rotation.y = 0.1;
+  group.add(mooredSkiff.group);
 
   // -------------------------------------------------------------------------
   // 9. Rain-Soaked Memorial Lilies & Guitar Picks on Pier 4 (-3.02, 0, 4.2)
@@ -996,6 +1079,21 @@ export function buildAct3Scene(): SceneBuilderResult {
   tackleHandle.position.set(0, 0.075, 0.13);
   tackleLidPivot.add(tackleHandle);
 
+  // Poly Haven wooden crate stacked near the harbor tackle box & breakwater bench
+  const crateProp = loadGltfProp('wooden_crate_01', {
+    targetHeight: 0.65,
+    position: [6.02, 0, 5.72],
+    rotationY: -0.24,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  group.add(crateProp);
+
+  const stackedUpperCrate = createBenchOrCrate(0.56, 0.32, 0.36);
+  stackedUpperCrate.position.set(6.06, 0.65, 5.72);
+  stackedUpperCrate.rotation.y = 0.32;
+  group.add(stackedUpperCrate);
+
   // -------------------------------------------------------------------------
   // 11. Rocky Headland & Towering Pinehaven Lighthouse (X: 8, Z: 11)
   // -------------------------------------------------------------------------
@@ -1115,6 +1213,17 @@ export function buildAct3Scene(): SceneBuilderResult {
   const overlookStepBench = createBenchOrCrate(1.4, 0.42, 0.38);
   overlookStepBench.position.set(8.4, 0, 13.52);
   overlookGroup.add(overlookStepBench);
+
+  // 7 coastal seagulls wheeling through the indigo storm sky above the lighthouse
+  const coastalSeagulls = createGlidingBirds({
+    count: 7,
+    center: [8.0, 0, 11.0],
+    radius: 13.5,
+    height: 16.5,
+    color: 0xd8e2ee,
+    speed: 0.34,
+  });
+  group.add(coastalSeagulls.group);
 
   // -------------------------------------------------------------------------
   // 12. Jude Standing Soaked in the Rain on the Pier
@@ -1249,6 +1358,7 @@ export function buildAct3Scene(): SceneBuilderResult {
   let isTapeDecoded = false;
   let nextStormFlashAt = 8.5;
   let stormFlashIntensity = 0;
+  let hazardFilament = 0;
 
   const applyVisualState = (storyState: StoryState): void => {
     const flags = storyState.flags;
@@ -1293,7 +1403,11 @@ export function buildAct3Scene(): SceneBuilderResult {
   };
 
   const update = (dt: number, elapsed: number, storyState: StoryState): void => {
+    const safeDt = Math.min(Math.max(dt, 0), 0.1);
     water.update(elapsed);
+    coastalSeagulls.update(safeDt, elapsed);
+    mooredSkiff.update(safeDt, elapsed);
+    pierRainRipples.update(safeDt, elapsed);
 
     // Sweeping Pinehaven Lighthouse volumetric beam (4-second cadence across opposing cones)
     if (beamPivot) {
@@ -1316,6 +1430,26 @@ export function buildAct3Scene(): SceneBuilderResult {
       vanResult.setHeadlightsFlicker(flicker);
     }
 
+    // Mara's van amber hazard blinkers with realistic incandescent relay warm-up/fade
+    const hazardCycle = (elapsed % 0.94) / 0.94;
+    const hazardOn = hazardCycle < 0.46;
+    const filamentFlutter = isTapeDecoded
+      ? 1.0
+      : 0.86 + 0.14 * Math.sin(elapsed * 18.5);
+    const hazardTarget = hazardOn ? filamentFlutter : 0;
+    const hazardLambda = hazardOn ? 24 : 15;
+    hazardFilament =
+      safeDt > 0
+        ? THREE.MathUtils.lerp(
+            hazardFilament,
+            hazardTarget,
+            1 - Math.exp(-hazardLambda * safeDt),
+          )
+        : hazardTarget;
+    hazardMat.emissiveIntensity = hazardFilament * 2.35;
+    hazardFrontLight.intensity = hazardFilament * 0.65;
+    hazardRearLight.intensity = hazardFilament * 0.55;
+
     // Flickering glass payphone booth ballast
     const boothPulse = Math.sin(elapsed * 27.0) * Math.cos(elapsed * 11.4);
     const boothFactor = boothPulse > 0.62 ? 0.22 : 0.88 + 0.12 * Math.sin(elapsed * 6.0);
@@ -1326,8 +1460,15 @@ export function buildAct3Scene(): SceneBuilderResult {
       payphoneMarqueeMat.emissiveIntensity = 0.85 * boothFactor;
     }
 
-    // Harbor lamp gentle rain-wind shimmer
+    // Harbor lamp gentle wind-pendulum sway & rain-wind shimmer
+    const windGust = 0.85 + 0.25 * Math.sin(elapsed * 0.62);
     for (const lamp of harborLamps) {
+      lamp.pivot.rotation.z =
+        (Math.sin(elapsed * 2.15 + lamp.phase) * 0.044 +
+          Math.sin(elapsed * 0.85 + lamp.phase * 1.3) * 0.022) *
+        windGust;
+      lamp.pivot.rotation.x =
+        Math.cos(elapsed * 1.7 + lamp.phase) * 0.028 * windGust;
       lamp.light.intensity =
         lamp.baseIntensity + Math.sin(elapsed * 3.1 + lamp.phase) * 0.14;
     }
@@ -1392,6 +1533,9 @@ export function buildAct3Scene(): SceneBuilderResult {
   const dispose = (): void => {
     judeRig.dispose();
     water.dispose();
+    coastalSeagulls.dispose();
+    mooredSkiff.dispose();
+    pierRainRipples.dispose();
 
     const disposedGeometries = new Set<THREE.BufferGeometry>();
     const disposedMaterials = new Set<THREE.Material>();

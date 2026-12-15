@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Disc3, Pause, PenLine, RotateCcw } from 'lucide-react';
+import { audioEngine } from '../audio/AudioEngine';
 import { TRACK_CATALOG } from '../audio/tracks';
 import type { ActId, TrackId } from '../types';
 
@@ -24,6 +25,23 @@ const ROMAN_ACTS: Record<ActId, string> = {
   5: 'V',
 };
 
+const EQ_BAR_WEIGHTS = [0.68, 0.96, 0.82, 1.0, 0.64];
+const EQ_BAR_PHASES = [0.0, 1.15, 2.35, 3.5, 4.7];
+const EQ_BAR_REST_HEIGHTS = [0.42, 0.72, 0.56, 0.84, 0.48];
+
+function readBeatEnergy(): number {
+  const engine = audioEngine as typeof audioEngine & {
+    getBeatEnergy?: () => number;
+  };
+  if (typeof engine.getBeatEnergy === 'function') {
+    const val = engine.getBeatEnergy();
+    if (Number.isFinite(val)) {
+      return Math.max(0, Math.min(1, val));
+    }
+  }
+  return 0;
+}
+
 export function GameHUD({
   act,
   actTitle,
@@ -38,6 +56,7 @@ export function GameHUD({
 }: GameHUDProps) {
   const [isHoldingRewind, setIsHoldingRewind] = useState(false);
   const holdingRef = useRef(false);
+  const eqBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
   const endHold = useCallback(() => {
     if (!holdingRef.current) return;
@@ -72,6 +91,42 @@ export function GameHUD({
   }, [endHold, onTriggerRewindHoldEnd]);
 
   const track = currentTrack ? TRACK_CATALOG[currentTrack] : null;
+  const trackBpm = track?.bpm ?? 96;
+
+  useEffect(() => {
+    if (!track || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+
+    let rafId = 0;
+    const beatHz = Math.max(0.8, trackBpm / 60);
+
+    const animateEq = (nowMs: number) => {
+      const t = nowMs * 0.001;
+      const energy = readBeatEnergy();
+
+      for (let i = 0; i < EQ_BAR_WEIGHTS.length; i += 1) {
+        const bar = eqBarRefs.current[i];
+        if (!bar) continue;
+
+        const wave =
+          0.5 + 0.5 * Math.sin(t * beatHz * Math.PI * 1.1 + EQ_BAR_PHASES[i]);
+        const secondary =
+          0.5 + 0.5 * Math.cos(t * (2.4 + i * 0.55) + EQ_BAR_PHASES[i] * 0.7);
+        const idleLevel = 0.24 + (wave * 0.24 + secondary * 0.14) * EQ_BAR_WEIGHTS[i];
+        const energyBoost = energy * (0.45 + 0.35 * wave) * EQ_BAR_WEIGHTS[i];
+        const scale = Math.max(0.2, Math.min(1, idleLevel + energyBoost));
+
+        bar.style.transform = `scaleY(${scale.toFixed(3)})`;
+        bar.style.opacity = `${(0.66 + scale * 0.34).toFixed(2)}`;
+      }
+
+      rafId = requestAnimationFrame(animateEq);
+    };
+
+    rafId = requestAnimationFrame(animateEq);
+    return () => cancelAnimationFrame(rafId);
+  }, [track, trackBpm]);
 
   return (
     <div className="bsn-hud-root">
@@ -120,12 +175,19 @@ export function GameHUD({
           outline: 2px solid #f5c26b;
           outline-offset: 2px;
         }
+        .bsn-eq-strip {
+          display: flex;
+          align-items: flex-end;
+          gap: 2.5px;
+          height: 16px;
+        }
         .bsn-eq-bar {
-          width: 2.5px;
-          height: 12px;
+          width: 3px;
+          height: 16px;
           border-radius: 2px;
-          background: #f5c26b;
+          background: linear-gradient(180deg, #ffe39b 0%, #f5c26b 55%, #d95d4a 100%);
           transform-origin: bottom;
+          will-change: transform, opacity;
         }
       `}</style>
 
@@ -381,10 +443,17 @@ export function GameHUD({
                 aria-hidden="true"
               />
 
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: '12px' }} aria-hidden="true">
-                <span className="bsn-eq-bar" style={{ animation: 'bsnEqBar 0.78s ease-in-out infinite' }} />
-                <span className="bsn-eq-bar" style={{ animation: 'bsnEqBar 0.56s ease-in-out 0.15s infinite' }} />
-                <span className="bsn-eq-bar" style={{ animation: 'bsnEqBar 0.92s ease-in-out 0.3s infinite' }} />
+              <div className="bsn-eq-strip walkman-eq" aria-hidden="true">
+                {EQ_BAR_REST_HEIGHTS.map((restScale, idx) => (
+                  <span
+                    key={idx}
+                    ref={(el) => {
+                      eqBarRefs.current[idx] = el;
+                    }}
+                    className="bsn-eq-bar walkman-eq-bar"
+                    style={{ transform: `scaleY(${restScale})` }}
+                  />
+                ))}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>

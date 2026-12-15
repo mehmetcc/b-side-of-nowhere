@@ -50,6 +50,17 @@ const ROMAN_ACTS: Record<ActId, string> = {
 
 const SPIRAL_RINGS = Array.from({ length: 14 }, (_, idx) => idx);
 
+const VINYL_COVER_ART: Record<TrackId, string> = {
+  october_static: './art/poster_bside_vinyl.jpg',
+  velvet_feedback: './art/poster_static_room.jpg',
+  burn_the_feedback: './art/poster_static_room.jpg',
+  ghost_on_91_7: './art/poster_static_room.jpg',
+  moms_vinyl: './art/poster_bside_vinyl.jpg',
+  pier_rain_elegy: './art/poster_bside_vinyl.jpg',
+  needle_in_the_red: './art/poster_static_room.jpg',
+  people_always_leave: './art/poster_bside_vinyl.jpg',
+};
+
 function getTrustDescriptor(score: number, isJulian: boolean): { label: string; tone: string } {
   if (isJulian) {
     if (score >= 60) return { label: 'Leveraged', tone: '#9aaec7' };
@@ -272,10 +283,33 @@ const SKETCHBOOK_STYLES = `
     );
     color: #2f2629;
   }
+  .sketchbook-mural-banner {
+    display: grid;
+    grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: center;
+    background: linear-gradient(155deg, #fbf4e6 0%, #efe1c6 100%);
+    border: 1.5px solid #2b2225;
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 18px;
+    box-shadow: 4px 5px 0 rgba(35, 27, 30, 0.16);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .sketchbook-mural-banner:hover {
+    transform: translateY(-2px);
+    box-shadow: 5px 7px 0 rgba(168, 50, 56, 0.24);
+  }
   .sketchbook-polaroid-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: 20px;
+  }
+  @media (max-width: 680px) {
+    .sketchbook-mural-banner {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   .sketchbook-polaroid {
     position: relative;
@@ -386,6 +420,12 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
   const [activeTab, setActiveTab] = useState<SketchbookTab>(initialTab);
   const [actFilter, setActFilter] = useState<'all' | ActId>('all');
   const [zoomedSketch, setZoomedSketch] = useState<SketchArtwork | null>(null);
+  const [zoomedMural, setZoomedMural] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const markImageFailed = (key: string) => {
+    setFailedImages((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  };
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -433,6 +473,10 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (zoomedMural) {
+          setZoomedMural(false);
+          return;
+        }
         if (zoomedSketch) {
           setZoomedSketch(null);
           return;
@@ -459,7 +503,7 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, unlockedSketchesOrdered, zoomedSketch]);
+  }, [onClose, unlockedSketchesOrdered, zoomedMural, zoomedSketch]);
 
   const handleSelectTab = (tab: SketchbookTab) => {
     setActiveTab(tab);
@@ -719,6 +763,152 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
                     })}
                   </div>
                 </div>
+
+                {/* Featured Hand-Painted Wall Mural Study */}
+                <article
+                  className="sketchbook-mural-banner"
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Inspect featured Wall Mural Study"
+                  onClick={() => {
+                    setZoomedMural(true);
+                    audioEngine.playSfx('ink_click');
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setZoomedMural(true);
+                      audioEngine.playSfx('ink_click');
+                    }
+                  }}
+                >
+                  <div
+                    style={{
+                      position: 'relative',
+                      width: '100%',
+                      aspectRatio: '16 / 10',
+                      border: '1.5px solid #2b2225',
+                      borderRadius: '3px',
+                      overflow: 'hidden',
+                      background: '#221a1e',
+                    }}
+                  >
+                    {!failedImages.mural_study ? (
+                      <img
+                        src="./art/mural_people_always_leave.jpg"
+                        alt="Wall Mural Study: People Always Leave"
+                        onError={() => markImageFailed('mural_study')}
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#f4ebd9',
+                          fontFamily: "'Permanent Marker', cursive",
+                          fontSize: '15px',
+                          padding: '12px',
+                          textAlign: 'center',
+                        }}
+                      >
+                        PEOPLE ALWAYS LEAVE
+                      </div>
+                    )}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '7px',
+                        left: '7px',
+                        padding: '2px 7px',
+                        borderRadius: '3px',
+                        background: 'rgba(27, 21, 23, 0.88)',
+                        color: '#f4ebd9',
+                        fontFamily: "'Special Elite', monospace",
+                        fontSize: '10px',
+                        letterSpacing: '0.06em',
+                      }}
+                    >
+                      FEATURED STUDY
+                    </span>
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: '7px',
+                        right: '7px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '3px 7px',
+                        background: 'rgba(244, 235, 217, 0.92)',
+                        border: '1px solid #2b2225',
+                        borderRadius: '3px',
+                        fontFamily: "'Special Elite', monospace",
+                        fontSize: '10px',
+                        color: '#1e191b',
+                      }}
+                    >
+                      <ZoomIn size={11} />
+                      Inspect
+                    </span>
+                  </div>
+
+                  <div>
+                    <div
+                      style={{
+                        fontFamily: "'Special Elite', monospace",
+                        fontSize: '11px',
+                        color: '#7a2f32',
+                        letterSpacing: '0.05em',
+                      }}
+                    >
+                      PEYTON&apos;S BEDROOM WALL // ACRYL &amp; CHARCOAL
+                    </div>
+                    <h3
+                      style={{
+                        margin: '4px 0 4px',
+                        fontFamily: "'Permanent Marker', cursive, sans-serif",
+                        fontSize: '20px',
+                        color: '#1b1517',
+                      }}
+                    >
+                      Wall Mural Study
+                    </h3>
+                    <p
+                      style={{
+                        margin: '0 0 8px',
+                        fontSize: '13px',
+                        lineHeight: 1.45,
+                        color: '#3f3437',
+                      }}
+                    >
+                      A painted study of the weathered bedroom mural—&ldquo;People Always
+                      Leave&rdquo;—above Peyton&apos;s bed before October unspools.
+                    </p>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontFamily: "'Caveat', cursive",
+                        fontSize: '17px',
+                        lineHeight: 1.3,
+                        color: '#2e2427',
+                        borderTop: '1px dashed rgba(43, 34, 37, 0.22)',
+                        paddingTop: '7px',
+                      }}
+                    >
+                      &ldquo;Painted it in sophomore fall after Mom&apos;s tape stopped spinning.
+                      Mara wrote the second half in silver ink.&rdquo;
+                    </p>
+                  </div>
+                </article>
 
                 <div className="sketchbook-grid-sketches">
                   {filteredSketches.map((sketch) => {
@@ -1072,68 +1262,104 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
                           }}
                         />
 
-                        {/* Polaroid photo frame */}
+                        {/* Polaroid photo frame with painted character portrait */}
                         <div
                           style={{
                             position: 'relative',
-                            padding: '14px',
                             border: '1px solid #2b2225',
-                            background: `linear-gradient(135deg, ${bio.themeColor}38 0%, #241c1f 100%)`,
-                            color: '#f4ebd9',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '12px',
+                            background: '#1e181b',
+                            overflow: 'hidden',
                           }}
                         >
                           <div
-                            aria-hidden="true"
                             style={{
-                              width: '52px',
-                              height: '52px',
-                              borderRadius: '50%',
-                              background: bio.themeColor,
-                              border: '2px solid #f4ebd9',
-                              color: '#171214',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontFamily: "'Permanent Marker', cursive, sans-serif",
-                              fontSize: '22px',
-                              flexShrink: 0,
-                              boxShadow: '0 3px 10px rgba(0, 0, 0, 0.35)',
+                              position: 'relative',
+                              width: '100%',
+                              height: '188px',
+                              overflow: 'hidden',
+                              background: `linear-gradient(135deg, ${bio.themeColor}45 0%, #241c1f 100%)`,
                             }}
                           >
-                            {bio.name.charAt(0)}
-                          </div>
-                          <div style={{ minWidth: 0 }}>
-                            <div
+                            {!failedImages[`portrait_${bio.id}`] ? (
+                              <img
+                                src={`./art/portrait_${bio.id}.jpg`}
+                                alt={`${bio.name} painted portrait`}
+                                onError={() => markImageFailed(`portrait_${bio.id}`)}
+                                style={{
+                                  display: 'block',
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'cover',
+                                  objectPosition: 'center 18%',
+                                }}
+                              />
+                            ) : (
+                              <div
+                                aria-hidden="true"
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: '68px',
+                                    height: '68px',
+                                    borderRadius: '50%',
+                                    background: bio.themeColor,
+                                    border: '2px solid #f4ebd9',
+                                    color: '#171214',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontFamily: "'Permanent Marker', cursive, sans-serif",
+                                    fontSize: '28px',
+                                  }}
+                                >
+                                  {bio.name.charAt(0)}
+                                </div>
+                              </div>
+                            )}
+
+                            <span
                               style={{
-                                display: 'flex',
-                                alignItems: 'baseline',
-                                gap: '8px',
-                                flexWrap: 'wrap',
+                                position: 'absolute',
+                                top: '8px',
+                                right: '8px',
+                                padding: '2px 7px',
+                                borderRadius: '3px',
+                                background: 'rgba(23, 18, 20, 0.84)',
+                                border: `1px solid ${bio.themeColor}`,
+                                fontFamily: "'Special Elite', monospace",
+                                fontSize: '10px',
+                                color: '#f4ebd9',
                               }}
                             >
-                              <h3
-                                style={{
-                                  margin: 0,
-                                  fontFamily: "'Permanent Marker', cursive, sans-serif",
-                                  fontSize: '19px',
-                                  color: '#faf3e5',
-                                }}
-                              >
-                                {bio.name}
-                              </h3>
-                              <span
-                                style={{
-                                  fontFamily: "'Special Elite', monospace",
-                                  fontSize: '11px',
-                                  color: '#e6d8be',
-                                }}
-                              >
-                                Age {bio.age}
-                              </span>
-                            </div>
+                              Age {bio.age}
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              padding: '10px 12px',
+                              background: `linear-gradient(135deg, ${bio.themeColor}28 0%, #221a1d 100%)`,
+                              borderTop: `2px solid ${bio.themeColor}`,
+                              color: '#f4ebd9',
+                            }}
+                          >
+                            <h3
+                              style={{
+                                margin: 0,
+                                fontFamily: "'Permanent Marker', cursive, sans-serif",
+                                fontSize: '19px',
+                                color: '#faf3e5',
+                              }}
+                            >
+                              {bio.name}
+                            </h3>
                             <p
                               style={{
                                 margin: '2px 0 0',
@@ -1460,35 +1686,66 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
                               style={{
                                 position: 'relative',
                                 zIndex: 2,
-                                width: '74px',
-                                height: '74px',
+                                width: '78px',
+                                height: '78px',
                                 borderRadius: '3px',
                                 background: record.sleeveColor,
                                 border: '1.5px solid #141012',
-                                padding: '7px',
+                                overflow: 'hidden',
                                 display: 'flex',
                                 flexDirection: 'column',
                                 justifyContent: 'space-between',
                                 color: '#f4ebd9',
-                                boxShadow: '2px 2px 6px rgba(0, 0, 0, 0.28)',
+                                boxShadow: '2px 3px 8px rgba(0, 0, 0, 0.36)',
                               }}
                             >
+                              {!failedImages[`vinyl_${record.trackId}`] && (
+                                <img
+                                  src={VINYL_COVER_ART[record.trackId]}
+                                  alt={`${record.title} album cover`}
+                                  onError={() => markImageFailed(`vinyl_${record.trackId}`)}
+                                  style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                  }}
+                                />
+                              )}
+                              <div
+                                aria-hidden="true"
+                                style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  background:
+                                    'linear-gradient(180deg, rgba(16,12,15,0.58) 0%, rgba(16,12,15,0.12) 48%, rgba(16,12,15,0.82) 100%)',
+                                }}
+                              />
                               <span
                                 style={{
+                                  position: 'relative',
+                                  zIndex: 1,
+                                  padding: '5px 6px 0',
                                   fontFamily: "'Special Elite', monospace",
                                   fontSize: '9px',
                                   letterSpacing: '0.07em',
                                   color: record.accentColor,
+                                  textShadow: '0 1px 2px rgba(0,0,0,0.85)',
                                 }}
                               >
                                 SIDE {record.side}
                               </span>
                               <span
                                 style={{
+                                  position: 'relative',
+                                  zIndex: 1,
+                                  padding: '0 6px 5px',
                                   fontFamily: "'Permanent Marker', cursive, sans-serif",
                                   fontSize: '10px',
                                   lineHeight: 1.1,
                                   overflow: 'hidden',
+                                  textShadow: '0 1px 3px rgba(0,0,0,0.9)',
                                 }}
                               >
                                 {record.artist}
@@ -1853,6 +2110,117 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Lightbox Zoom Overlay for Wall Mural Study */}
+      {zoomedMural && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Zoomed study: Wall Mural Study"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setZoomedMural(false);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 80,
+            background: 'rgba(10, 8, 10, 0.9)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+          }}
+        >
+          <div
+            style={{
+              width: 'min(820px, 100%)',
+              background: '#f4ebd9',
+              border: '2px solid #2b2225',
+              borderRadius: '8px',
+              padding: '18px 20px',
+              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.7)',
+              color: '#1e191b',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '12px',
+                marginBottom: '12px',
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontFamily: "'Special Elite', monospace",
+                    fontSize: '11px',
+                    color: '#8d2429',
+                  }}
+                >
+                  FEATURED STUDY // PEYTON&apos;S BEDROOM WALL
+                </div>
+                <h3
+                  style={{
+                    margin: '2px 0 0',
+                    fontFamily: "'Permanent Marker', cursive, sans-serif",
+                    fontSize: '22px',
+                  }}
+                >
+                  Wall Mural Study — &ldquo;People Always Leave&rdquo;
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                className="sketchbook-close-btn"
+                onClick={() => setZoomedMural(false)}
+                aria-label="Close zoomed mural study"
+              >
+                <X size={15} />
+                <span>Close</span>
+              </button>
+            </div>
+
+            <div
+              style={{
+                width: '100%',
+                aspectRatio: '16 / 10',
+                border: '1.5px solid #2b2225',
+                background: '#1e181b',
+                overflow: 'hidden',
+              }}
+            >
+              <img
+                src="./art/mural_people_always_leave.jpg"
+                alt="Wall Mural Study: People Always Leave"
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                }}
+              />
+            </div>
+
+            <p
+              style={{
+                margin: '14px 0 0',
+                fontFamily: "'Caveat', cursive",
+                fontSize: '20px',
+                lineHeight: 1.4,
+                color: '#282022',
+              }}
+            >
+              &ldquo;Painted it in sophomore fall after Mom&apos;s tape stopped spinning. Mara
+              wrote the second half in silver ink.&rdquo;
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Lightbox Zoom Overlay for Sketches */}
       {zoomedSketch && (

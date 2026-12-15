@@ -82,6 +82,9 @@ export class AudioEngine {
   private staticClarity = 1;
   private staticBedCleanup: { setClarity: (c: number) => void; stop: () => void } | null = null;
 
+  private beatEnergy = 0;
+  private lastStepAt = 0;
+
   private volumes: VolumeState = {
     master: 0.85,
     music: 0.78,
@@ -371,24 +374,32 @@ export class AudioEngine {
     const arr = slot.arrangement;
     const bus = slot.bus;
 
+    let hitDrumOrDownbeat = false;
+    let hitMelodicAccent = false;
+
     // 1. Chord / Pad trigger on chord boundaries
     if (arr.padLevel > 0 && step % arr.stepsPerChord === 0) {
       const chordIndex = Math.floor(step / arr.stepsPerChord) % arr.chords.length;
       const chordNotes = arr.chords[chordIndex];
       const chordDuration = stepDur * arr.stepsPerChord;
       this.triggerChord(ctx, bus, arr, chordNotes, time, chordDuration);
+      hitDrumOrDownbeat = true;
     }
 
     // 2. Lead / Arpeggio note
     const leadNote = arr.leadMelody[step % arr.leadMelody.length];
     if (leadNote !== null && leadNote !== undefined && arr.leadLevel > 0) {
       this.triggerLeadNote(ctx, bus, arr, leadNote, time, stepDur);
+      hitMelodicAccent = true;
     }
 
     // 3. Bass note
     const bassNote = arr.bassLine[step % arr.bassLine.length];
     if (bassNote !== null && bassNote !== undefined && arr.bassLevel > 0) {
       this.triggerBassNote(ctx, bus, arr, bassNote, time, stepDur);
+      if (step % 4 === 0) {
+        hitMelodicAccent = true;
+      }
     }
 
     // 4. Drums
@@ -396,17 +407,30 @@ export class AudioEngine {
       const kickVel = arr.kick[step % arr.kick.length] ?? 0;
       if (kickVel > 0) {
         this.triggerKick(ctx, bus, time, kickVel * arr.drumLevel);
+        hitDrumOrDownbeat = true;
       }
 
       const snareVel = arr.snare[step % arr.snare.length] ?? 0;
       if (snareVel > 0) {
         this.triggerSnare(ctx, bus, time, snareVel * arr.drumLevel);
+        hitDrumOrDownbeat = true;
       }
 
       const hatVel = arr.hihat[step % arr.hihat.length] ?? 0;
       if (hatVel > 0) {
         this.triggerHihat(ctx, bus, time, hatVel * arr.drumLevel);
       }
+    }
+
+    if (hitDrumOrDownbeat || hitMelodicAccent) {
+      const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (this.lastStepAt > 0) {
+        const dt = Math.max(0, (perfNow - this.lastStepAt) / 1000);
+        this.beatEnergy *= Math.exp(-dt * 6.5);
+      }
+      this.lastStepAt = perfNow;
+      const boost = hitDrumOrDownbeat ? 0.55 : 0.28;
+      this.beatEnergy = Math.min(1, this.beatEnergy + boost);
     }
   }
 
@@ -1282,6 +1306,20 @@ export class AudioEngine {
     }
   }
 
+  public getBeatEnergy(): number {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!this.ctx || this.ctx.state !== 'running' || this.volumes.muted) {
+      return 0.15 + 0.1 * Math.sin(now * 0.004);
+    }
+
+    if (this.lastStepAt > 0) {
+      const dt = Math.max(0, (now - this.lastStepAt) / 1000);
+      this.beatEnergy *= Math.exp(-dt * 6.5);
+    }
+    this.lastStepAt = now;
+    return clamp01(this.beatEnergy);
+  }
+
   public dispose(): void {
     if (this.schedulerTimer !== null) {
       clearInterval(this.schedulerTimer);
@@ -1338,6 +1376,8 @@ export class AudioEngine {
     this.currentTrack = null;
     this.currentAmbient = 'silence';
     this.staticClarity = 1;
+    this.beatEnergy = 0;
+    this.lastStepAt = 0;
   }
 }
 

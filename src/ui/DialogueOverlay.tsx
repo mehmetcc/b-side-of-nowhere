@@ -323,7 +323,71 @@ const OVERLAY_STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+
+.bside-dialogue-top-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.bside-dialogue-main-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.bside-dialogue-portrait {
+  position: relative;
+  flex-shrink: 0;
+  width: 84px;
+  margin-top: -40px;
+  padding: 5px 5px 13px;
+  background: linear-gradient(165deg, #f8f1e2 0%, #eadbc0 100%);
+  border: 1.5px solid rgba(255, 246, 228, 0.72);
+  border-radius: 4px 7px 5px 6px / 6px 4px 7px 5px;
+  transform: rotate(-2.4deg);
+  transition: box-shadow 220ms ease, border-color 220ms ease, transform 220ms ease;
+}
+
+.bside-dialogue-portrait-tape {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 34px;
+  height: 12px;
+  transform: translateX(-50%) rotate(3deg);
+  background: linear-gradient(180deg, rgba(232, 216, 176, 0.85), rgba(210, 190, 146, 0.68));
+  border-left: 1px dashed rgba(60, 48, 34, 0.35);
+  border-right: 1px dashed rgba(60, 48, 34, 0.35);
+  pointer-events: none;
+}
+
+.bside-dialogue-portrait-frame {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 2px;
+  border: 1px solid rgba(30, 24, 27, 0.45);
+  background: #1d171c;
+}
+
+.bside-dialogue-portrait-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+}
+
+.bside-dialogue-portrait-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-marker, 'Permanent Marker', cursive);
+  font-size: 1.75rem;
 }
 
 .bside-speaker-cluster {
@@ -640,6 +704,16 @@ const OVERLAY_STYLES = `
     padding: 24px 16px 14px;
   }
 
+  .bside-dialogue-top-layout {
+    gap: 11px;
+  }
+
+  .bside-dialogue-portrait {
+    width: 66px;
+    margin-top: -32px;
+    padding: 4px 4px 10px;
+  }
+
   .bside-choices-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -656,7 +730,12 @@ export function DialogueOverlay({
   onHoldRewindEnd,
 }: DialogueOverlayProps): React.ReactElement {
   const [holdingRewind, setHoldingRewind] = useState(false);
+  const [portraitLoadFailed, setPortraitLoadFailed] = useState(false);
   const holdingRef = useRef(false);
+
+  useEffect(() => {
+    setPortraitLoadFailed(false);
+  }, [node.speaker]);
 
   const speakerTheme = useMemo(
     () => SPEAKER_THEMES[node.speaker] ?? SPEAKER_THEMES.narrator,
@@ -745,6 +824,9 @@ export function DialogueOverlay({
   );
 
   const MoodIcon = moodMeta?.Icon;
+  const showPortrait = node.speaker !== 'narrator';
+  const portraitSrc = showPortrait ? `./art/portrait_${node.speaker}.jpg` : null;
+  const portraitGlowColor = moodMeta?.color ?? speakerTheme.accent;
 
   return (
     <div
@@ -784,78 +866,115 @@ export function DialogueOverlay({
 
           <div className="bside-tape-strip" aria-hidden="true" />
 
-          <div className="bside-header-row">
-            <div className="bside-speaker-cluster">
+          <div className="bside-dialogue-top-layout">
+            {showPortrait && portraitSrc && (
               <div
-                className="bside-speaker-badge hand-lettered"
+                className="bside-dialogue-portrait dialogue-portrait-polaroid"
                 style={{
-                  background: speakerTheme.badgeBg,
-                  color: speakerTheme.badgeText,
-                  borderBottom: `2.5px solid ${speakerTheme.accent}`,
-                  transform: `rotate(${speakerTheme.tiltDeg})`,
+                  borderColor: portraitGlowColor,
+                  boxShadow: `0 10px 24px rgba(0, 0, 0, 0.58), 0 0 18px ${portraitGlowColor}55, inset 0 0 0 1px ${portraitGlowColor}44`,
                 }}
               >
-                <span>{speakerDisplayName}</span>
+                <span className="bside-dialogue-portrait-tape" aria-hidden="true" />
+                <div className="bside-dialogue-portrait-frame">
+                  {!portraitLoadFailed ? (
+                    <img
+                      src={portraitSrc}
+                      alt={`${speakerDisplayName} portrait`}
+                      className="bside-dialogue-portrait-img"
+                      onError={() => setPortraitLoadFailed(true)}
+                    />
+                  ) : (
+                    <div
+                      className="bside-dialogue-portrait-fallback"
+                      style={{
+                        background: speakerTheme.badgeBg,
+                        color: speakerTheme.badgeText,
+                      }}
+                      aria-hidden="true"
+                    >
+                      {speakerDisplayName.charAt(0)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="bside-dialogue-main-col">
+              <div className="bside-header-row">
+                <div className="bside-speaker-cluster">
+                  <div
+                    className="bside-speaker-badge hand-lettered"
+                    style={{
+                      background: speakerTheme.badgeBg,
+                      color: speakerTheme.badgeText,
+                      borderBottom: `2.5px solid ${speakerTheme.accent}`,
+                      transform: `rotate(${speakerTheme.tiltDeg})`,
+                    }}
+                  >
+                    <span>{speakerDisplayName}</span>
+                  </div>
+
+                  {moodMeta && MoodIcon && (
+                    <span
+                      className="bside-mood-tag"
+                      style={{
+                        color: moodMeta.color,
+                        background: moodMeta.bg,
+                        border: `1px solid ${moodMeta.border}`,
+                      }}
+                    >
+                      <MoodIcon size={12} strokeWidth={2.2} aria-hidden />
+                      <span>{moodMeta.label}</span>
+                    </span>
+                  )}
+
+                  {node.isEpilogue && (
+                    <span className="bside-epilogue-tag">
+                      <Bookmark size={11} strokeWidth={2.2} aria-hidden />
+                      <span>Epilogue</span>
+                    </span>
+                  )}
+                </div>
+
+                {canRewind && (
+                  <button
+                    type="button"
+                    className={`bside-rewind-pill${
+                      holdingRewind ? ' bside-rewind-pill--holding' : ''
+                    }`}
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                      startRewindHold();
+                    }}
+                    onPointerUp={(event) => {
+                      event.stopPropagation();
+                      endRewindHold();
+                    }}
+                    onPointerLeave={endRewindHold}
+                    onPointerCancel={endRewindHold}
+                    onKeyDown={handleRewindKeyDown}
+                    onKeyUp={handleRewindKeyUp}
+                    aria-pressed={holdingRewind}
+                    title="Hold R (or hold this pill) to rewind time"
+                  >
+                    <Rewind size={13} strokeWidth={2.4} aria-hidden />
+                    <span>↺ Hold [R] to Rewind</span>
+                  </button>
+                )}
               </div>
 
-              {moodMeta && MoodIcon && (
-                <span
-                  className="bside-mood-tag"
-                  style={{
-                    color: moodMeta.color,
-                    background: moodMeta.bg,
-                    border: `1px solid ${moodMeta.border}`,
-                  }}
+              <div key={node.id} className="bside-dialogue-text-wrap">
+                <p
+                  className={`bside-dialogue-text${
+                    node.speaker === 'narrator' ? ' bside-dialogue-text--narrator' : ''
+                  }`}
                 >
-                  <MoodIcon size={12} strokeWidth={2.2} aria-hidden />
-                  <span>{moodMeta.label}</span>
-                </span>
-              )}
-
-              {node.isEpilogue && (
-                <span className="bside-epilogue-tag">
-                  <Bookmark size={11} strokeWidth={2.2} aria-hidden />
-                  <span>Epilogue</span>
-                </span>
-              )}
+                  {node.text}
+                </p>
+              </div>
             </div>
-
-            {canRewind && (
-              <button
-                type="button"
-                className={`bside-rewind-pill${
-                  holdingRewind ? ' bside-rewind-pill--holding' : ''
-                }`}
-                onClick={(event) => event.stopPropagation()}
-                onPointerDown={(event) => {
-                  event.stopPropagation();
-                  startRewindHold();
-                }}
-                onPointerUp={(event) => {
-                  event.stopPropagation();
-                  endRewindHold();
-                }}
-                onPointerLeave={endRewindHold}
-                onPointerCancel={endRewindHold}
-                onKeyDown={handleRewindKeyDown}
-                onKeyUp={handleRewindKeyUp}
-                aria-pressed={holdingRewind}
-                title="Hold R (or hold this pill) to rewind time"
-              >
-                <Rewind size={13} strokeWidth={2.4} aria-hidden />
-                <span>↺ Hold [R] to Rewind</span>
-              </button>
-            )}
-          </div>
-
-          <div key={node.id} className="bside-dialogue-text-wrap">
-            <p
-              className={`bside-dialogue-text${
-                node.speaker === 'narrator' ? ' bside-dialogue-text--narrator' : ''
-              }`}
-            >
-              {node.text}
-            </p>
           </div>
 
           {hasOptions ? (

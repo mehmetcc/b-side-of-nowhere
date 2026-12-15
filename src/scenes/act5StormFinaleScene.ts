@@ -21,6 +21,12 @@ import {
 } from '../art/shaders';
 import { createCharacterRig } from '../art/characters';
 import { updateCharacterRigAnimation } from '../art/characterAnimations';
+import { loadGltfProp } from '../art/modelLoader';
+import {
+  createFloatingMemoryPages,
+  createRainSplashRipples,
+} from '../art/livingWorld';
+import { audioEngine } from '../audio/AudioEngine';
 import {
   createAmpStack,
   createBenchOrCrate,
@@ -616,6 +622,17 @@ export function buildAct5Scene(): SceneBuilderResult {
   const starfield = createStarfieldPoints();
   corridorGroup.add(starfield);
 
+  // Drifting & tumbling memory pages and vinyl sleeves along the Memory Corridor catwalk
+  const memoryPages = createFloatingMemoryPages(22, {
+    minX: -4.2,
+    maxX: 4.2,
+    minY: 0.45,
+    maxY: 6.2,
+    minZ: -16.8,
+    maxZ: -1.4,
+  });
+  corridorGroup.add(memoryPages.group);
+
   const inkBackdropMat = new THREE.MeshStandardMaterial({
     map: charcoalTex,
     color: 0x6c75a8,
@@ -888,6 +905,7 @@ export function buildAct5Scene(): SceneBuilderResult {
   });
   elenaGodRay.position.set(0.2, 4.62, -3.05);
   elenaIsland.add(elenaGodRay);
+  const elenaGodRayMat = elenaGodRay.material as THREE.ShaderMaterial;
 
   const elenaSunLight = new THREE.PointLight(0xffcf78, 3.0, 9.5, 1.4);
   elenaSunLight.position.set(0.2, 3.8, -2.85);
@@ -976,6 +994,20 @@ export function buildAct5Scene(): SceneBuilderResult {
   crashBar.position.set(0.64, 1.08, -0.05);
   thresholdDoorPivot.add(crashBar);
 
+  // Real Poly Haven industrial wall lamp mounted on the rooftop parapet exit bulkhead
+  const exitWallLamp = loadGltfProp('industrial_wall_lamp', {
+    targetHeight: 0.35,
+    position: [2.05, 2.02, 0.275],
+    rotationY: 0,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  thresholdGroup.add(exitWallLamp);
+
+  const exitWallLampLight = new THREE.PointLight(0xffca80, 0.9, 4.5, 1.8);
+  exitWallLampLight.position.set(2.05, 2.05, 0.52);
+  thresholdGroup.add(exitWallLampLight);
+
   // =========================================================================
   // ZONE 2: STORM-TORN ROOFTOP OF THE STATIC ROOM (Z: 0..16, X: -8..8)
   // =========================================================================
@@ -1016,6 +1048,19 @@ export function buildAct5Scene(): SceneBuilderResult {
     puddle.receiveShadow = true;
     rooftopGroup.add(puddle);
   }
+
+  // Living rain splash ripples across the storm-drenched rooftop concrete
+  const rainRipples = createRainSplashRipples(
+    {
+      minX: -7.2,
+      maxX: 7.2,
+      minZ: 0.8,
+      maxZ: 15.2,
+      y: 0.004,
+    },
+    34,
+  );
+  rooftopGroup.add(rainRipples.group);
 
   // Brick parapet walls & stone coping around perimeter
   const copingMat = new THREE.MeshStandardMaterial({
@@ -1122,9 +1167,10 @@ export function buildAct5Scene(): SceneBuilderResult {
   maraAmpLight.position.set(-3.35, 0.95, 11.35);
   rooftopGroup.add(maraAmpLight);
 
+  const maraJewelMat = createEmissiveGlowMaterial(0x3de0ff, 2.4);
   const maraJewel = new THREE.Mesh(
     new THREE.SphereGeometry(0.032, 10, 10),
-    createEmissiveGlowMaterial(0x3de0ff, 2.4),
+    maraJewelMat,
   );
   maraJewel.position.set(-3.36, 0.72, 11.58);
   rooftopGroup.add(maraJewel);
@@ -1152,20 +1198,25 @@ export function buildAct5Scene(): SceneBuilderResult {
   coleAmpB.rotation.y = 1.15;
   rooftopGroup.add(coleAmpB);
 
-  const coleTableCrate = createBenchOrCrate(0.85, 0.52, 0.55);
-  coleTableCrate.position.set(-5.55, 0, 6.15);
-  coleTableCrate.rotation.y = 1.48;
-  rooftopGroup.add(coleTableCrate);
+  // Real Poly Haven wooden crate anchoring Cole's portable rooftop equipment rig
+  const coleAnchorCrate = loadGltfProp('wooden_crate_01', {
+    targetHeight: 0.68,
+    position: [-5.48, 0, 6.15],
+    rotationY: 0.06,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  rooftopGroup.add(coleAnchorCrate);
 
   const coleTapeDeck = createTapeReelDeck();
-  coleTapeDeck.position.set(-5.55, 0.55, 6.15);
-  coleTapeDeck.rotation.y = 1.48;
+  coleTapeDeck.position.set(-5.55, 0.68, 6.15);
+  coleTapeDeck.rotation.y = 0.06;
   rooftopGroup.add(coleTapeDeck);
   const coleReelLeft = coleTapeDeck.getObjectByName('reelLeft') ?? null;
   const coleReelRight = coleTapeDeck.getObjectByName('reelRight') ?? null;
 
   const coleFootCrate = createBenchOrCrate(0.45, 0.45, 0.34);
-  coleFootCrate.position.set(-4.95, 0, 5.7);
+  coleFootCrate.position.set(-5.05, 0, 5.4);
   rooftopGroup.add(coleFootCrate);
 
   const coleMic = createMicStand();
@@ -1393,6 +1444,7 @@ export function buildAct5Scene(): SceneBuilderResult {
   let onRooftop = false;
   let maraHeard = false;
   let endingChosen: string | null = null;
+  let smoothedBeat = 0;
   let disposed = false;
 
   const applyVisualState = (storyState: StoryState): void => {
@@ -1425,6 +1477,16 @@ export function buildAct5Scene(): SceneBuilderResult {
     maraAmpLight.intensity = maraHeard ? 1.85 : 1.25;
   };
 
+  const windBraceRigs: ReadonlyArray<{
+    rig: CharacterRig;
+    baseYaw: number;
+    phase: number;
+  }> = [
+    { rig: coleRig, baseYaw: 1.35, phase: 0.4 },
+    { rig: sloaneRig, baseYaw: -1.45, phase: 1.9 },
+    { rig: judeRig, baseYaw: -2.75, phase: 3.3 },
+  ];
+
   const update = (dt: number, elapsed: number, storyState: StoryState): void => {
     if (disposed) return;
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
@@ -1434,6 +1496,15 @@ export function buildAct5Scene(): SceneBuilderResult {
     if (nextOnRooftop !== onRooftop) {
       applyVisualState(storyState);
     }
+
+    // Smooth beat energy from AudioEngine for Elena's glow & Mara's rooftop shimmer
+    const rawBeat = audioEngine.getBeatEnergy();
+    const beatAlpha = 1 - Math.exp(-9 * safeDt);
+    smoothedBeat = THREE.MathUtils.lerp(smoothedBeat, rawBeat, beatAlpha);
+
+    // Living Memory Corridor pages & storm rooftop rain splash ripples
+    memoryPages.update(safeDt, elapsed);
+    rainRipples.update(safeDt, elapsed);
 
     // Rotate overhead giant vinyls & cassette reels
     for (const sc of overheadSculptures) {
@@ -1473,11 +1544,32 @@ export function buildAct5Scene(): SceneBuilderResult {
     if (sloanePlatterL) sloanePlatterL.rotation.y -= safeDt * 1.75;
     if (sloanePlatterR) sloanePlatterR.rotation.y -= safeDt * 1.75;
 
-    // Gentle breathing opacity on Elena & Mara ghosts
+    // Gentle breathing opacity & beat-reactive glow on Elena & Mara ghosts
     const elenaBaseOpacity = elenaVisited ? 0.72 : 0.6;
-    elenaRig.setGhostOpacity?.(elenaBaseOpacity + Math.sin(elapsed * 1.4) * 0.05);
+    elenaRig.setGhostOpacity?.(
+      elenaBaseOpacity + Math.sin(elapsed * 1.4) * 0.05 + smoothedBeat * 0.06,
+    );
+    elenaSunLight.intensity =
+      (elenaVisited ? 3.55 : 2.95) +
+      smoothedBeat * 0.95 +
+      Math.sin(elapsed * 1.6) * 0.12;
+    sunPoolMat.opacity =
+      (elenaVisited ? 0.32 : 0.22) + smoothedBeat * 0.11;
+    if (elenaGodRayMat.uniforms?.uOpacity) {
+      elenaGodRayMat.uniforms.uOpacity.value =
+        (elenaVisited ? 0.28 : 0.23) +
+        smoothedBeat * 0.12 +
+        Math.sin(elapsed * 1.4) * 0.02;
+    }
+
     const maraBaseOpacity = maraHeard ? 0.66 : 0.4;
-    maraRig.setGhostOpacity?.(maraBaseOpacity + Math.sin(elapsed * 2.1) * 0.06);
+    const maraShimmer = Math.sin(elapsed * 7.5) * 0.024 * (0.4 + smoothedBeat);
+    maraRig.setGhostOpacity?.(
+      maraBaseOpacity +
+        Math.sin(elapsed * 2.1) * 0.06 +
+        maraShimmer +
+        smoothedBeat * 0.12,
+    );
 
     // Update all NPC character animations
     updateCharacterRigAnimation(elenaRig, safeDt, elapsed, 0, 1.3);
@@ -1485,6 +1577,42 @@ export function buildAct5Scene(): SceneBuilderResult {
     updateCharacterRigAnimation(sloaneRig, safeDt, elapsed, 0, 4.1);
     updateCharacterRigAnimation(maraRig, safeDt, elapsed, 0, 5.5);
     updateCharacterRigAnimation(judeRig, safeDt, elapsed, 0, 7.2);
+
+    // Keep Jude, Sloane, and Cole bracing naturally against rooftop storm gusts
+    const windGust =
+      0.52 +
+      0.28 * Math.sin(elapsed * 1.15) +
+      0.2 * Math.sin(elapsed * 2.45 + 0.7);
+    const braceAlpha = 1 - Math.exp(-5.5 * safeDt);
+    const yawAlpha = 1 - Math.exp(-4.0 * safeDt);
+    for (const entry of windBraceRigs) {
+      const localGust =
+        windGust + 0.14 * Math.sin(elapsed * 3.1 + entry.phase);
+      const leanMag = 0.022 + Math.max(0, localGust) * 0.024;
+      const sinY = Math.sin(entry.baseYaw);
+      const cosY = Math.cos(entry.baseYaw);
+      const targetRotX = (0.38 * sinY + 0.925 * cosY) * leanMag;
+      const targetRotZ = -(0.38 * cosY - 0.925 * sinY) * leanMag;
+      const targetRotY =
+        entry.baseYaw + Math.sin(elapsed * 0.9 + entry.phase) * 0.032;
+
+      entry.rig.root.rotation.order = 'YXZ';
+      entry.rig.root.rotation.x = THREE.MathUtils.lerp(
+        entry.rig.root.rotation.x,
+        targetRotX,
+        braceAlpha,
+      );
+      entry.rig.root.rotation.z = THREE.MathUtils.lerp(
+        entry.rig.root.rotation.z,
+        targetRotZ,
+        braceAlpha,
+      );
+      entry.rig.root.rotation.y = THREE.MathUtils.lerp(
+        entry.rig.root.rotation.y,
+        targetRotY,
+        yawAlpha,
+      );
+    }
 
     // Rooftop neon sign buzz & repeater beacon blink
     const neonFlicker =
@@ -1498,7 +1626,11 @@ export function buildAct5Scene(): SceneBuilderResult {
     repeaterBeaconMat.emissiveIntensity =
       Math.sin(elapsed * 3.4) > 0.25 ? 2.6 : 0.45;
     maraAmpLight.intensity =
-      (maraHeard ? 1.85 : 1.25) + Math.sin(elapsed * 5.2) * 0.28;
+      (maraHeard ? 1.85 : 1.25) +
+      Math.sin(elapsed * 5.2) * 0.22 +
+      smoothedBeat * 0.85;
+    maraJewelMat.emissiveIntensity =
+      2.1 + smoothedBeat * 1.4 + Math.sin(elapsed * 6.0) * 0.25;
 
     // Sweep Pinehaven Lighthouse beam & storm ocean waves
     if (lighthouseBeamPivot) {
@@ -1548,6 +1680,8 @@ export function buildAct5Scene(): SceneBuilderResult {
       rig?.dispose();
     }
 
+    memoryPages.dispose();
+    rainRipples.dispose();
     waterController.dispose();
 
     const geometries = new Set<THREE.BufferGeometry>();

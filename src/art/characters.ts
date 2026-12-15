@@ -149,6 +149,40 @@ const CHARACTER_PALETTES: Record<CharacterId, CharacterPalette> = {
   },
 };
 
+function compensateTexturedColor(
+  baseHex: number,
+  textureId?: PainterlyTextureId,
+): number {
+  if (textureId !== 'leather_jacket' && textureId !== 'denim_fabric') {
+    return baseHex;
+  }
+
+  const base = new THREE.Color(baseHex);
+  const ref =
+    textureId === 'leather_jacket'
+      ? { r: 0.16, g: 0.125, b: 0.135 }
+      : { r: 0.24, g: 0.31, b: 0.45 };
+
+  // Compensate for the texture's base value while keeping darks slightly lifted
+  // so PBR grain, twill, and specular highlights remain legible.
+  let rr = (base.r * 1.18) / ref.r;
+  let rg = (base.g * 1.18) / ref.g;
+  let rb = (base.b * 1.18) / ref.b;
+  const maxChannel = Math.max(rr, rg, rb, 0.001);
+  if (maxChannel > 0.96) {
+    const scale = 0.96 / maxChannel;
+    rr *= scale;
+    rg *= scale;
+    rb *= scale;
+  }
+
+  return new THREE.Color(
+    THREE.MathUtils.clamp(rr, 0.12, 1),
+    THREE.MathUtils.clamp(rg, 0.12, 1),
+    THREE.MathUtils.clamp(rb, 0.12, 1),
+  ).getHex();
+}
+
 function createMaterialRecorder(
   records: MaterialRecord[],
   defaultRimColor: number,
@@ -157,6 +191,7 @@ function createMaterialRecorder(
   return (opts: {
     color: number;
     roughness?: number;
+    metalness?: number;
     rimColor?: number;
     rimStrength?: number;
     textureId?: PainterlyTextureId;
@@ -166,11 +201,13 @@ function createMaterialRecorder(
   }): THREE.Material => {
     const baseTransparent = opts.transparent ?? false;
     const baseOpacity = opts.opacity ?? 1;
+    const resolvedColor = compensateTexturedColor(opts.color, opts.textureId);
     const material = createPainterlyMaterial({
-      color: opts.color,
+      color: resolvedColor,
       textureId: opts.textureId,
       customTexture: opts.customTexture,
       roughness: opts.roughness ?? 0.72,
+      metalness: opts.metalness,
       rimColor: opts.rimColor ?? defaultRimColor,
       rimStrength: opts.rimStrength ?? defaultRimStrength,
       transparent: baseTransparent,
@@ -257,6 +294,40 @@ function buildHeadAndHair(
   );
   addMesh(head, new THREE.SphereGeometry(0.022, 10, 8), skinMat, [0.104, 0.11, -0.004], [0, 0, 0], [0.55, 1.15, 0.8]);
   addMesh(head, new THREE.SphereGeometry(0.022, 10, 8), skinMat, [-0.104, 0.11, -0.004], [0, 0, 0], [0.55, 1.15, 0.8]);
+
+  // Articulated eyelids aligned with the painted eyes on createFaceTexture for blinking
+  const eyelidColor = new THREE.Color(palette.skin).lerp(new THREE.Color(0x3a2420), 0.12).getHex();
+  const eyelidMat = makeMat({
+    color: eyelidColor,
+    roughness: 0.68,
+    rimStrength: palette.rimStrength * 0.65,
+  });
+  const lashColor = characterId === 'elena' ? 0x241d28 : 0x161116;
+  const lashMat = makeMat({
+    color: lashColor,
+    roughness: 0.72,
+    rimStrength: 0.12,
+  });
+  const lidGeo = new THREE.SphereGeometry(0.022, 10, 8);
+  const lashGeo = new THREE.BoxGeometry(0.036, 0.0028, 0.005);
+
+  for (const side of ['left', 'right'] as const) {
+    const sign = side === 'left' ? 1 : -1;
+    const eyelid = new THREE.Group();
+    eyelid.name = side === 'left' ? 'LeftEyelid' : 'RightEyelid';
+    eyelid.rotation.order = 'YXZ';
+    eyelid.position.set(sign * 0.0475, 0.1575, 0.09);
+    eyelid.rotation.set(-0.2, sign * 0.46, 0);
+    eyelid.scale.set(1, 0.08, 1);
+    eyelid.userData.openScaleY = 0.08;
+    eyelid.userData.closedScaleY = 1.08;
+
+    const lidMesh = addMesh(eyelid, lidGeo, eyelidMat, [0, -0.0145, 0.002], undefined, [1.02, 0.72, 0.28]);
+    lidMesh.castShadow = false;
+    const lashMesh = addMesh(eyelid, lashGeo, lashMat, [0, -0.027, 0.004]);
+    lashMesh.castShadow = false;
+    head.add(eyelid);
+  }
 
   switch (characterId) {
     case 'peyton': {
@@ -394,15 +465,23 @@ function buildOutfitDetails(
   makeMat: MaterialFactory,
 ): void {
   const jacketTexture: PainterlyTextureId | undefined =
-    characterId === 'peyton' || characterId === 'cole'
+    characterId === 'peyton' || characterId === 'cole' || characterId === 'julian'
       ? 'leather_jacket'
       : characterId === 'jude' || characterId === 'mara'
         ? 'denim_fabric'
         : undefined;
-  const jacketMat = makeMat({ color: palette.jacket, textureId: jacketTexture, roughness: 0.78 });
+  const jacketRoughness =
+    jacketTexture === 'leather_jacket' ? (characterId === 'julian' ? 0.64 : 0.58) : 0.84;
+  const jacketMetalness = jacketTexture === 'leather_jacket' ? 0.08 : 0.04;
+  const jacketMat = makeMat({
+    color: palette.jacket,
+    textureId: jacketTexture,
+    roughness: jacketRoughness,
+    metalness: jacketMetalness,
+  });
   const shirtMat = makeMat({ color: palette.shirt, roughness: 0.82 });
   const accentMat = makeMat({ color: palette.shirtAccent ?? palette.jacket, roughness: 0.75 });
-  const silverMat = makeMat({ color: 0xcbd2db, roughness: 0.32, rimStrength: 0.45 });
+  const silverMat = makeMat({ color: 0xcbd2db, roughness: 0.32, metalness: 0.35, rimStrength: 0.45 });
 
   const chestW = palette.shoulderWidth;
   const chestD = palette.chestDepth;
@@ -444,7 +523,7 @@ function buildOutfitDetails(
       addMesh(torso, new THREE.BoxGeometry(0.048, 0.048, 0.012), patchTan, [-0.125, 0.18, 0.104], [0, 0, -0.1]);
       addMesh(torso, new THREE.BoxGeometry(0.078, 0.065, 0.012), patchGreen, [0.05, 0.29, -0.105], [0, 0, 0.05]);
       // Diagonal bass/guitar strap across chest (left shoulder +X to right hip -X)
-      const strapMat = makeMat({ color: 0x181513, roughness: 0.7 });
+      const strapMat = makeMat({ color: 0x261e1c, textureId: 'leather_jacket', roughness: 0.58 });
       addMesh(torso, new THREE.BoxGeometry(0.046, 0.56, 0.016), strapMat, [0, 0.24, 0.108], [0, 0, -0.58]);
       addMesh(torso, new THREE.BoxGeometry(0.046, 0.56, 0.016), strapMat, [0, 0.24, -0.106], [0, 0, 0.58]);
       addMesh(torso, new THREE.BoxGeometry(0.054, 0.028, 0.022), silverMat, [0.075, 0.34, 0.114], [0, 0, -0.58]);
@@ -456,7 +535,7 @@ function buildOutfitDetails(
       addMesh(torso, new THREE.BoxGeometry(0.045, 0.34, 0.024), jacketMat, [0.072, 0.27, 0.095], [0, 0, -0.08]);
       addMesh(torso, new THREE.BoxGeometry(0.045, 0.34, 0.024), jacketMat, [-0.072, 0.27, 0.095], [0, 0, 0.08]);
       // Chunky retro studio headphones resting around neck
-      const hpBandMat = makeMat({ color: 0x24262c, roughness: 0.55 });
+      const hpBandMat = makeMat({ color: 0x24262c, textureId: 'leather_jacket', roughness: 0.52 });
       const hpCopperMat = makeMat({ color: 0xb8844c, roughness: 0.42 });
       addMesh(torso, new THREE.TorusGeometry(0.092, 0.014, 8, 18, Math.PI * 1.2), hpBandMat, [0, 0.46, 0.005], [1.35, 0, Math.PI * 0.9]);
       addMesh(torso, new THREE.CylinderGeometry(0.036, 0.036, 0.028, 14), hpBandMat, [0.092, 0.42, 0.078], [0.3, 0.35, Math.PI / 2]);
@@ -505,7 +584,8 @@ function buildOutfitDetails(
       // High collar back
       addMesh(torso, new THREE.CylinderGeometry(0.086, 0.092, 0.075, 12, 1, true, Math.PI * 0.55, Math.PI * 0.9), jacketMat, [0, 0.48, -0.015]);
       // Belt & buckle
-      addMesh(torso, new THREE.BoxGeometry(chestW * 1.02, 0.042, chestD * 1.08), accentMat, [0, 0.06, 0]);
+      const beltMat = makeMat({ color: 0x191a20, textureId: 'leather_jacket', roughness: 0.54, metalness: 0.08 });
+      addMesh(torso, new THREE.BoxGeometry(chestW * 1.02, 0.042, chestD * 1.08), beltMat, [0, 0.06, 0]);
       addMesh(torso, new THREE.BoxGeometry(0.045, 0.048, 0.016), silverMat, [0, 0.06, 0.112]);
       // Long trench coat skirt extending over hips/thighs
       addMesh(hips, new THREE.CylinderGeometry(0.16, 0.20, 0.38, 14, 1, false, Math.PI * 0.18, Math.PI * 1.64), jacketMat, [0, -0.14, -0.01]);
@@ -553,15 +633,17 @@ function buildArm(
 
   const isSleevelessVest = characterId === 'jude' || characterId === 'cole';
   const sleeveTexture: PainterlyTextureId | undefined =
-    characterId === 'peyton'
+    characterId === 'peyton' || characterId === 'julian'
       ? 'leather_jacket'
       : characterId === 'mara'
         ? 'denim_fabric'
         : undefined;
+  const sleeveRoughness = sleeveTexture === 'leather_jacket' ? (characterId === 'julian' ? 0.64 : 0.58) : 0.82;
   const upperSleeveMat = makeMat({
     color: isSleevelessVest ? palette.shirt : palette.jacket,
     textureId: isSleevelessVest ? undefined : sleeveTexture,
-    roughness: 0.78,
+    roughness: sleeveRoughness,
+    metalness: sleeveTexture === 'leather_jacket' ? 0.08 : 0.04,
   });
   const forearmMat = makeMat({
     color:
@@ -571,7 +653,8 @@ function buildArm(
           ? palette.shirt
           : palette.jacket,
     textureId: characterId === 'cole' || characterId === 'jude' ? undefined : sleeveTexture,
-    roughness: characterId === 'cole' ? 0.66 : 0.78,
+    roughness: characterId === 'cole' ? 0.66 : sleeveRoughness,
+    metalness: characterId !== 'cole' && characterId !== 'jude' && sleeveTexture === 'leather_jacket' ? 0.08 : 0.04,
   });
   const skinMat = makeMat({ color: palette.skin, roughness: 0.66 });
 
@@ -607,6 +690,17 @@ function buildArm(
   return { arm, elbow };
 }
 
+function getPantsTexture(characterId: CharacterId): PainterlyTextureId | undefined {
+  return characterId === 'peyton' ||
+    characterId === 'jude' ||
+    characterId === 'cole' ||
+    characterId === 'mara' ||
+    characterId === 'sloane' ||
+    characterId === 'julian'
+    ? 'denim_fabric'
+    : undefined;
+}
+
 function buildLeg(
   side: 'left' | 'right',
   characterId: CharacterId,
@@ -623,12 +717,14 @@ function buildLeg(
   knee.position.set(0, -0.43, 0);
   leg.add(knee);
 
-  const pantsTexture: PainterlyTextureId | undefined =
-    characterId === 'peyton' || characterId === 'jude' || characterId === 'cole' || characterId === 'mara'
-      ? 'denim_fabric'
-      : undefined;
-  const pantsMat = makeMat({ color: palette.pants, textureId: pantsTexture, roughness: 0.84 });
-  const bootMat = makeMat({ color: palette.boots, textureId: 'leather_jacket', roughness: 0.68 });
+  const pantsTexture = getPantsTexture(characterId);
+  const pantsMat = makeMat({ color: palette.pants, textureId: pantsTexture, roughness: 0.85 });
+  const bootMat = makeMat({
+    color: palette.boots,
+    textureId: 'leather_jacket',
+    roughness: characterId === 'julian' ? 0.5 : 0.6,
+    metalness: 0.08,
+  });
   const soleMat = makeMat({ color: palette.sole, roughness: 0.88 });
 
   const thighR = characterId === 'cole' ? 0.072 : 0.064;
@@ -791,7 +887,11 @@ export function createCharacterRig(
   hips.userData.characterId = characterId;
   root.add(hips);
 
-  const pelvisMat = makeMat({ color: palette.pants, roughness: 0.84 });
+  const pelvisMat = makeMat({
+    color: palette.pants,
+    textureId: getPantsTexture(characterId),
+    roughness: 0.85,
+  });
   addMesh(hips, new THREE.BoxGeometry(palette.shoulderWidth * 0.74, 0.13, palette.chestDepth * 0.86), pelvisMat, [0, 0.02, 0]);
 
   const torso = new THREE.Group();

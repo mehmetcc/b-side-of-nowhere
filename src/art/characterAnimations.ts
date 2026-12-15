@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CharacterRig } from '../types/scene';
 
 interface JointTargets {
+  hipsX: number;
   hipsY: number;
   hipsRotX: number;
   hipsRotY: number;
@@ -28,7 +29,105 @@ interface JointTargets {
   rightKneeX: number;
 }
 
+interface BlinkState {
+  nextBlinkAt: number;
+  blinkStart: number;
+  blinkDuration: number;
+  blinkCount: number;
+  lastElapsed: number;
+}
+
+const blinkStates = new WeakMap<CharacterRig, BlinkState>();
 const _localLookTarget = new THREE.Vector3();
+
+function hashUnit(seed: number): number {
+  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+function getCharacterSeed(rig: CharacterRig, seedOffset: number): number {
+  let acc = seedOffset * 13.37;
+  for (let i = 0; i < rig.characterId.length; i += 1) {
+    acc += rig.characterId.charCodeAt(i) * (i + 1) * 0.73;
+  }
+  return acc;
+}
+
+function computeBlinkFactor(rig: CharacterRig, elapsed: number, seedOffset: number): number {
+  const baseSeed = getCharacterSeed(rig, seedOffset);
+  let state = blinkStates.get(rig);
+
+  if (!state) {
+    const initialDelay = 1.1 + hashUnit(baseSeed + 1.9) * 3.1;
+    state = {
+      nextBlinkAt: elapsed + initialDelay,
+      blinkStart: -10,
+      blinkDuration: 0.17,
+      blinkCount: 0,
+      lastElapsed: elapsed,
+    };
+    blinkStates.set(rig, state);
+  }
+
+  // Handle timeline jumps backwards (e.g., rewind or reset)
+  if (elapsed < state.lastElapsed - 0.25) {
+    state.blinkStart = -10;
+    state.nextBlinkAt = elapsed + 1.4 + hashUnit(baseSeed + elapsed) * 2.4;
+  }
+  state.lastElapsed = elapsed;
+
+  if (elapsed >= state.nextBlinkAt) {
+    state.blinkCount += 1;
+    state.blinkStart = elapsed;
+    const durRand = hashUnit(baseSeed + state.blinkCount * 7.13);
+    const intervalRand = hashUnit(baseSeed + state.blinkCount * 19.47);
+    const doubleRand = hashUnit(baseSeed + state.blinkCount * 31.11);
+
+    state.blinkDuration = rig.pose === 'emotional_slump' ? 0.21 + durRand * 0.05 : 0.15 + durRand * 0.05;
+    // Occasional natural quick double-blink (~14%), otherwise 3.2 - 5.5 seconds
+    const isDouble = doubleRand < 0.14 && state.blinkCount % 2 === 1;
+    state.nextBlinkAt = elapsed + (isDouble ? 0.32 : 3.2 + intervalRand * 2.3);
+  }
+
+  const blinkElapsed = elapsed - state.blinkStart;
+  if (blinkElapsed < 0 || blinkElapsed >= state.blinkDuration) {
+    return 0;
+  }
+
+  const u = blinkElapsed / state.blinkDuration;
+  // Biological blink curve: swift close (0..0.34), brief hold (0.34..0.48), softer open (0.48..1)
+  if (u < 0.34) {
+    return Math.sin((u / 0.34) * (Math.PI * 0.5));
+  }
+  if (u < 0.48) {
+    return 1;
+  }
+  const openU = (u - 0.48) / 0.52;
+  return Math.cos(openU * (Math.PI * 0.5));
+}
+
+function applyEyeBlink(rig: CharacterRig, elapsed: number, seedOffset: number): void {
+  const blink = computeBlinkFactor(rig, elapsed, seedOffset);
+
+  const leftEyelid = rig.head.getObjectByName('LeftEyelid');
+  const rightEyelid = rig.head.getObjectByName('RightEyelid');
+  if (leftEyelid || rightEyelid) {
+    for (const lid of [leftEyelid, rightEyelid]) {
+      if (!lid) continue;
+      const openScaleY = typeof lid.userData.openScaleY === 'number' ? lid.userData.openScaleY : 0.08;
+      const closedScaleY = typeof lid.userData.closedScaleY === 'number' ? lid.userData.closedScaleY : 1.08;
+      lid.scale.y = THREE.MathUtils.lerp(openScaleY, closedScaleY, blink);
+    }
+    return;
+  }
+
+  // Fallback if a rig uses scaleY eye meshes directly
+  const leftEye = rig.head.getObjectByName('LeftEye');
+  const rightEye = rig.head.getObjectByName('RightEye');
+  const eyeScaleY = THREE.MathUtils.lerp(1, 0.08, blink);
+  if (leftEye) leftEye.scale.y = eyeScaleY;
+  if (rightEye) rightEye.scale.y = eyeScaleY;
+}
 
 function damp(current: number, target: number, lambda: number, dt: number): number {
   return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-lambda * dt));
@@ -66,28 +165,30 @@ export function updateCharacterRigAnimation(
   const breathWave = Math.sin(t * breathFreq);
   const breathCounter = Math.sin(t * breathFreq - 0.55);
   const idleSway = Math.sin(t * 0.72);
+  const weightShift = Math.sin(t * 0.48) * 0.72 + Math.sin(t * 0.27 + 1.3) * 0.28;
 
-  const postureRigidity = isJulian ? 0.35 : 1.0;
+  const postureRigidity = isJulian ? 0.42 : 1.0;
 
   const targets: JointTargets = {
-    hipsY: baseHipsY + breathWave * 0.007 * postureRigidity,
+    hipsX: 0,
+    hipsY: baseHipsY + breathWave * 0.008 * postureRigidity,
     hipsRotX: 0,
-    hipsRotY: idleSway * 0.024 * postureRigidity,
+    hipsRotY: idleSway * 0.026 * postureRigidity,
     hipsRotZ: Math.cos(t * 0.65) * 0.012 * postureRigidity,
-    torsoRotX: (isJulian ? -0.025 : 0.02) + breathCounter * 0.014,
-    torsoRotY: -idleSway * 0.018 * postureRigidity,
+    torsoRotX: (isJulian ? -0.022 : 0.02) + breathCounter * 0.016,
+    torsoRotY: -idleSway * 0.02 * postureRigidity,
     torsoRotZ: -Math.cos(t * 0.65) * 0.01 * postureRigidity,
-    headRotX: breathCounter * 0.018,
-    headRotY: Math.sin(t * 0.43) * 0.035 * postureRigidity,
-    headRotZ: Math.cos(t * 0.51) * 0.018 * postureRigidity,
-    leftArmX: -0.04 + breathWave * 0.018 * postureRigidity,
+    headRotX: breathCounter * 0.02,
+    headRotY: Math.sin(t * 0.43) * 0.038 * postureRigidity,
+    headRotZ: Math.cos(t * 0.51) * 0.02 * postureRigidity,
+    leftArmX: -0.04 + breathWave * 0.02 * postureRigidity,
     leftArmY: 0.04,
-    leftArmZ: (isJulian ? 0.055 : 0.095) + breathWave * 0.012,
-    rightArmX: -0.04 - breathWave * 0.018 * postureRigidity,
+    leftArmZ: (isJulian ? 0.055 : 0.095) + breathWave * 0.014,
+    rightArmX: -0.04 - breathWave * 0.02 * postureRigidity,
     rightArmY: -0.04,
-    rightArmZ: -(isJulian ? 0.055 : 0.095) - breathWave * 0.012,
-    leftElbowX: isJulian ? -0.07 : -0.14,
-    rightElbowX: isJulian ? -0.07 : -0.14,
+    rightArmZ: -(isJulian ? 0.055 : 0.095) - breathWave * 0.014,
+    leftElbowX: (isJulian ? -0.07 : -0.15) + breathCounter * 0.018 * postureRigidity,
+    rightElbowX: (isJulian ? -0.07 : -0.15) - breathCounter * 0.018 * postureRigidity,
     leftLegX: 0,
     leftLegZ: isJulian ? 0.02 : 0.035,
     rightLegX: 0,
@@ -98,9 +199,22 @@ export function updateCharacterRigAnimation(
 
   switch (rig.pose) {
     case 'idle': {
-      if (isEthereal) {
-        targets.hipsY = baseHipsY + Math.sin(t * 1.45) * 0.011;
-      }
+      // Subtle organic weight shifting between left and right foot + breathing warmth
+      const shiftAmount = weightShift * postureRigidity;
+      targets.hipsX = shiftAmount * 0.017;
+      targets.hipsY = baseHipsY + breathWave * (isEthereal ? 0.011 : 0.0085) - Math.abs(shiftAmount) * 0.004;
+      targets.hipsRotZ = shiftAmount * 0.022 + Math.cos(t * 0.65) * 0.008 * postureRigidity;
+      targets.torsoRotZ = -shiftAmount * 0.018 - Math.cos(t * 0.65) * 0.007 * postureRigidity;
+      targets.torsoRotX = (isJulian ? -0.02 : 0.022) + breathCounter * 0.019;
+
+      // Unloaded leg softens slightly at the knee & hip
+      targets.leftLegX = -Math.max(0, -shiftAmount) * 0.034;
+      targets.rightLegX = -Math.max(0, shiftAmount) * 0.034;
+      targets.leftKneeX = 0.03 + Math.max(0, -shiftAmount) * 0.068;
+      targets.rightKneeX = 0.03 + Math.max(0, shiftAmount) * 0.068;
+
+      targets.headRotY = (Math.sin(t * 0.43) * 0.038 + Math.sin(t * 0.21 + 0.9) * 0.024) * postureRigidity;
+      targets.headRotZ = (Math.cos(t * 0.51) * 0.018 - shiftAmount * 0.014) * postureRigidity;
       break;
     }
 
@@ -306,9 +420,16 @@ export function updateCharacterRigAnimation(
   const bodyLambda = rig.pose === 'walk' ? 10 : 7.5;
   const limbLambda = rig.pose === 'guitar_play' ? 13 : rig.pose === 'walk' ? 11 : 8.5;
 
+  rig.hips.position.x = damp(rig.hips.position.x, targets.hipsX, bodyLambda, safeDt);
   rig.hips.position.y = damp(rig.hips.position.y, targets.hipsY, bodyLambda, safeDt);
   dampEuler(rig.hips, targets.hipsRotX, targets.hipsRotY, targets.hipsRotZ, bodyLambda, safeDt);
   dampEuler(rig.torso, targets.torsoRotX, targets.torsoRotY, targets.torsoRotZ, bodyLambda, safeDt);
+
+  // Subtle ribcage breathing warmth
+  const chestExpand = rig.pose === 'walk' ? 0.005 : 0.014;
+  rig.torso.scale.x = damp(rig.torso.scale.x, 1 + breathWave * chestExpand * 0.75, 6, safeDt);
+  rig.torso.scale.y = damp(rig.torso.scale.y, 1 + breathWave * chestExpand * 0.45, 6, safeDt);
+  rig.torso.scale.z = damp(rig.torso.scale.z, 1 + breathWave * chestExpand, 6, safeDt);
 
   dampEuler(rig.leftArm, targets.leftArmX, targets.leftArmY, targets.leftArmZ, limbLambda, safeDt);
   dampEuler(rig.rightArm, targets.rightArmX, targets.rightArmY, targets.rightArmZ, limbLambda, safeDt);
@@ -351,4 +472,5 @@ export function updateCharacterRigAnimation(
   }
 
   dampEuler(rig.head, desiredHeadX, desiredHeadY, desiredHeadZ, 7.5, safeDt);
+  applyEyeBlink(rig, elapsed, seedOffset);
 }

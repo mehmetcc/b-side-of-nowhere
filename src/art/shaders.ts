@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { SkyPreset } from '../types/scene';
-import { getTexture, type PainterlyTextureId } from './textures';
+import {
+  attachRealPbrToMaterial,
+  getTexture,
+  type PainterlyTextureId,
+} from './textures';
 
 export interface PainterlyMaterialOptions {
   color?: number;
@@ -59,6 +63,20 @@ export function createPainterlyMaterial(
     depthWrite: !baseTransparent,
     side: opts.side ?? THREE.FrontSide,
   });
+
+  const customMeta = opts.customTexture?.userData as
+    | {
+        painterlyTextureId?: PainterlyTextureId;
+        repeatX?: number;
+        repeatY?: number;
+      }
+    | undefined;
+  const pbrTextureId = opts.textureId ?? customMeta?.painterlyTextureId;
+  if (pbrTextureId !== undefined) {
+    const repeatX = customMeta?.repeatX ?? map?.repeat.x ?? 1;
+    const repeatY = customMeta?.repeatY ?? map?.repeat.y ?? 1;
+    attachRealPbrToMaterial(material, pbrTextureId, repeatX, repeatY);
+  }
 
   const painterlyUniforms = {
     uRimColor: { value: new THREE.Color(opts.rimColor ?? 0xffbe88) },
@@ -381,6 +399,9 @@ export function createWaterMesh(width: number, depth: number): WaterMeshControll
     uShallowColor: { value: new THREE.Color(0x1f4b66) },
     uShimmerColor: { value: new THREE.Color(0xbcdaf2) },
     uFoamColor: { value: new THREE.Color(0xdfeaf0) },
+    uSkyHorizonColor: { value: new THREE.Color(0x526b8c) },
+    uSkyZenithColor: { value: new THREE.Color(0x16243b) },
+    uLighthouseColor: { value: new THREE.Color(0xffcf7e) },
   };
 
   const material = new THREE.ShaderMaterial({
@@ -424,6 +445,9 @@ uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
 uniform vec3 uShimmerColor;
 uniform vec3 uFoamColor;
+uniform vec3 uSkyHorizonColor;
+uniform vec3 uSkyZenithColor;
+uniform vec3 uLighthouseColor;
 
 varying vec2 vUv;
 varying vec3 vWorldPos;
@@ -436,34 +460,80 @@ float waterHash(vec2 p) {
   return fract(p.x * p.y);
 }
 
+float waterNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = waterHash(i);
+  float b = waterHash(i + vec2(1.0, 0.0));
+  float c = waterHash(i + vec2(0.0, 1.0));
+  float d = waterHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
 void main() {
-  vec3 N = normalize(vWaveNormal);
+  // Micro-ripple normal perturbation for painterly glints
+  float rippleA = waterNoise(vWorldPos.xz * 1.9 + vec2(uTime * 0.45, -uTime * 0.32));
+  float rippleB = waterNoise(vWorldPos.xz * 3.7 - vec2(uTime * 0.55, uTime * 0.4));
+  vec3 rippleOffset = vec3((rippleA - 0.5) * 0.16, 0.0, (rippleB - 0.5) * 0.16);
+  vec3 N = normalize(vWaveNormal + rippleOffset);
   vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 L = normalize(vec3(-0.4, 0.45, -0.8));
 
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+  // Fresnel sky reflection tinting
+  float fresnel = clamp(0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.6), 0.0, 1.0);
+  vec3 reflDir = reflect(-V, N);
+  vec3 skyRefl = mix(
+    uSkyHorizonColor,
+    uSkyZenithColor,
+    smoothstep(0.0, 0.52, clamp(reflDir.y, 0.0, 1.0))
+  );
+
   float heightMix = smoothstep(-0.14, 0.18, vWaveHeight);
-  vec3 waterCol = mix(uDeepColor, uShallowColor, heightMix * 0.72 + fresnel * 0.35);
+  vec3 waterCol = mix(uDeepColor, uShallowColor, heightMix * 0.72 + fresnel * 0.28);
+  waterCol = mix(waterCol, skyRefl, fresnel * 0.56);
 
-  // Moonlight / twilight specular shimmer
+  // Layered moonlight specular shimmer
+  vec3 L = normalize(vec3(-0.4, 0.45, -0.8));
   vec3 H = normalize(L + V);
-  float spec = pow(max(dot(N, H), 0.0), 48.0);
-  float sparkleNoise = waterHash(floor(vWorldPos.xz * 2.5 + vec2(uTime * 0.6, -uTime * 0.4)));
-  float shimmer = spec * (0.65 + 0.75 * sparkleNoise);
-  waterCol += uShimmerColor * shimmer * 0.9;
+  float ndh = max(dot(N, H), 0.0);
+  float moonBroad = pow(ndh, 22.0);
+  float moonCrisp = pow(ndh, 96.0);
+  float sparkleMask = smoothstep(0.42, 0.88, rippleA * 0.55 + rippleB * 0.45);
+  float moonShimmer = moonBroad * 0.32 + moonCrisp * (0.75 + 0.95 * sparkleMask);
+  waterCol += uShimmerColor * moonShimmer * 0.92;
 
-  // Painterly seafoam hints on crests and shoreline edge
+  // Rotating lighthouse specular sweep across waves
+  float sweepAngle = uTime * 0.48;
+  vec2 sweepDir2D = vec2(sin(sweepAngle), cos(sweepAngle));
+  vec3 LBeacon = normalize(vec3(sweepDir2D.x * 0.85, 0.24, sweepDir2D.y * 0.85));
+  vec3 HBeacon = normalize(LBeacon + V);
+  float beaconNdh = max(dot(N, HBeacon), 0.0);
+  float beaconAlign = pow(
+    max(dot(normalize(vWorldPos.xz + vec2(0.001, 0.001)), sweepDir2D), 0.0),
+    5.0
+  );
+  float beaconSpec = (pow(beaconNdh, 18.0) * 0.28 + pow(beaconNdh, 72.0) * 0.85)
+    * (0.35 + 0.65 * beaconAlign)
+    * (0.65 + 0.55 * sparkleMask);
+  waterCol += uLighthouseColor * beaconSpec;
+
+  // Painterly seafoam hints on crests and subtle shoreline foam crests
   float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-  float shoreFoam = (1.0 - smoothstep(0.0, 0.06, edgeDist)) * (0.45 + 0.55 * sin(vUv.x * 40.0 + uTime * 2.0));
-  float crestFoam = smoothstep(0.11, 0.21, vWaveHeight + (sparkleNoise - 0.5) * 0.06);
-  float foam = clamp(max(crestFoam * 0.55, shoreFoam * 0.65), 0.0, 1.0);
-  waterCol = mix(waterCol, uFoamColor, foam * 0.68);
+  float foamNoise = waterNoise(vWorldPos.xz * 1.45 + vec2(uTime * 0.35, -uTime * 0.25));
+  float shoreBand = 1.0 - smoothstep(0.0, 0.075, edgeDist);
+  float shoreRipples = 0.5 + 0.5 * sin(edgeDist * 56.0 - uTime * 2.2 + foamNoise * 3.4);
+  float shoreFoam = shoreBand * (0.38 + 0.62 * shoreRipples * (0.55 + 0.45 * foamNoise));
+  float crestFoam = smoothstep(0.095, 0.2, vWaveHeight + (foamNoise - 0.5) * 0.07)
+    * (0.55 + 0.45 * rippleB);
+  float foam = clamp(max(crestFoam * 0.52, shoreFoam * 0.68), 0.0, 1.0);
+  waterCol = mix(waterCol, uFoamColor, foam * 0.64);
 
   // Subtle painted surface stroke modulation
-  float stroke = sin(vWorldPos.x * 3.2 + sin(vWorldPos.z * 1.9 + uTime * 0.9)) * 0.03;
+  float stroke = sin(vWorldPos.x * 3.2 + sin(vWorldPos.z * 1.9 + uTime * 0.9)) * 0.028;
   waterCol += stroke;
 
-  gl_FragColor = vec4(waterCol, 0.9);
+  float alpha = mix(0.86, 0.96, clamp(fresnel * 0.6 + foam * 0.5, 0.0, 1.0));
+  gl_FragColor = vec4(waterCol, alpha);
 }`,
   });
 

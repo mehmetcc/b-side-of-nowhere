@@ -26,6 +26,12 @@ import {
   createVinylCrate,
 } from '../art/props';
 import { createMercuryComet } from '../art/vehicles';
+import { loadGltfProp } from '../art/modelLoader';
+import {
+  createDistantTrafficHeadlights,
+  createFlutteringCurtains,
+  createGlidingBirds,
+} from '../art/livingWorld';
 
 interface LeafParticle {
   mesh: THREE.Mesh;
@@ -1058,6 +1064,76 @@ export function buildAct1Scene(): SceneBuilderResult {
   desk.position.set(1.65, 0, -4.48);
   group.add(desk);
 
+  // Replace boxy procedural desk lamp mesh with real Poly Haven articulated arm lamp + warm amber bulb glow
+  const deskLampLight = desk.getObjectByName('lampLight') as THREE.PointLight | undefined;
+  if (deskLampLight?.parent) {
+    deskLampLight.parent.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.visible = false;
+      }
+    });
+  }
+
+  const deskLampProp = loadGltfProp('desk_lamp_arm_01', {
+    targetHeight: 0.44,
+    position: [1.21, 0.74, -4.66],
+    rotationY: Math.PI - 0.52,
+  });
+  const deskBulbGlowMat = createEmissiveGlowMaterial(0xffc978, 1.85);
+  const deskBulbGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 12, 10),
+    deskBulbGlowMat,
+  );
+  deskBulbGlow.position.set(0, 0.37, -0.088);
+  deskLampProp.add(deskBulbGlow);
+
+  const deskBulbHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xffb85c,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const deskBulbHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.068, 12, 10),
+    deskBulbHaloMat,
+  );
+  deskBulbHalo.position.set(0, 0.36, -0.088);
+  deskLampProp.add(deskBulbHalo);
+
+  const deskAmberBulbLight = new THREE.PointLight(0xffb964, 1.05, 3.4, 1.7);
+  deskAmberBulbLight.position.set(0, 0.35, -0.09);
+  deskLampProp.add(deskAmberBulbLight);
+  group.add(deskLampProp);
+
+  // Spray paint bottles clustered near Peyton's charcoal art wall & desk
+  const sprayPaintProp = loadGltfProp('spray_paint_bottles', {
+    targetHeight: 0.24,
+    position: [-0.34, 0, -4.7],
+    rotationY: 0.34,
+  });
+  group.add(sprayPaintProp);
+
+  // Industrial wall lamp mounted by the bedroom porch doorway
+  const porchWallLampProp = loadGltfProp('industrial_wall_lamp', {
+    targetHeight: 0.34,
+    position: [1.76, 2.44, 1.69],
+    rotationY: 0,
+  });
+  const porchWallLampBulbMat = createEmissiveGlowMaterial(0xffc272, 1.5);
+  const porchWallLampBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.024, 10, 8),
+    porchWallLampBulbMat,
+  );
+  porchWallLampBulb.position.set(0, 0.17, 0.06);
+  porchWallLampProp.add(porchWallLampBulb);
+  group.add(porchWallLampProp);
+
+  // Sheer curtains at the open French doors billowing softly in the October breeze
+  const frenchDoorCurtains = createFlutteringCurtains([-0.2, 1.24, 1.48], 3.55, 2.28);
+  frenchDoorCurtains.group.rotation.y = Math.PI;
+  group.add(frenchDoorCurtains.group);
+
   const walkman = createWalkmanProp();
   walkman.position.set(2.12, 0.742, -4.32);
   walkman.rotation.y = -0.22;
@@ -1231,12 +1307,29 @@ export function buildAct1Scene(): SceneBuilderResult {
     { x: 0.8, z: 18.4, seed: 67, scale: 1.18 },
     { x: 9.8, z: 17.8, seed: 79, scale: 1.22 },
   ];
+  const autumnTrees: Array<{ group: THREE.Group; phase: number }> = [];
   for (const t of treeSpecs) {
     const tree = createAutumnTree(t.seed);
     tree.position.set(t.x, -0.07, t.z);
     tree.scale.setScalar(t.scale);
     group.add(tree);
+    autumnTrees.push({ group: tree, phase: t.seed * 0.37 });
   }
+
+  // Circling autumn birds high over the sunset driveway & distant passing headlights behind treeline
+  const glidingBirds = createGlidingBirds({
+    count: 6,
+    center: [-0.5, 0, 11.0],
+    radius: 10.5,
+    height: 11.5,
+    color: 0x1e1b24,
+    speed: 0.28,
+  });
+  group.add(glidingBirds.group);
+
+  const distantTraffic = createDistantTrafficHeadlights(21.2, 32);
+  distantTraffic.group.position.y = -0.07;
+  group.add(distantTraffic.group);
 
   // Scattered fallen amber/crimson autumn leaves on porch & driveway
   const leafColors = [0xc94a28, 0xd97826, 0xe39e32, 0xa82e22];
@@ -1422,7 +1515,7 @@ export function buildAct1Scene(): SceneBuilderResult {
     }
   };
 
-  const deskLampLight = desk.getObjectByName('lampLight') as THREE.PointLight | undefined;
+  const judeLookTarget = new THREE.Vector3();
 
   const update = (dt: number, elapsed: number, storyState: StoryState): void => {
     // Spin Mom's turntable platter
@@ -1439,10 +1532,29 @@ export function buildAct1Scene(): SceneBuilderResult {
     voicemailLedMat.emissiveIntensity = isBlinkWindow ? 2.4 : 0.18;
 
     // Subtle warm golden-hour flicker on desk lamp and porch sconce
+    const lampFlicker = Math.sin(elapsed * 5.2) * 0.05;
     if (deskLampLight) {
-      deskLampLight.intensity = 1.35 + Math.sin(elapsed * 5.2) * 0.05;
+      deskLampLight.intensity = 0.65 + lampFlicker * 0.6;
     }
+    deskAmberBulbLight.intensity = 1.05 + lampFlicker;
+    deskBulbGlowMat.emissiveIntensity = 1.85 + Math.sin(elapsed * 4.4) * 0.12;
+    deskBulbHaloMat.opacity = 0.23 + Math.sin(elapsed * 4.4) * 0.03;
+
     porchLight.intensity = 1.35 + Math.sin(elapsed * 2.1 + 0.7) * 0.08;
+    porchWallLampBulbMat.emissiveIntensity = 1.45 + Math.sin(elapsed * 2.1 + 0.7) * 0.12;
+
+    // Living world updates: billowing French door curtains, circling autumn birds, distant traffic
+    frenchDoorCurtains.update(dt, elapsed);
+    glidingBirds.update(dt, elapsed);
+    distantTraffic.update(dt, elapsed);
+
+    // Subtle gentle wind sway on autumn trees
+    for (const treeEntry of autumnTrees) {
+      treeEntry.group.rotation.z =
+        Math.sin(elapsed * 0.95 + treeEntry.phase) * 0.014 +
+        Math.sin(elapsed * 2.15 + treeEntry.phase * 1.7) * 0.006;
+      treeEntry.group.rotation.x = Math.cos(elapsed * 0.78 + treeEntry.phase) * 0.009;
+    }
 
     // Gentle drifting autumn leaves
     for (const leaf of fallingLeaves) {
@@ -1457,13 +1569,32 @@ export function buildAct1Scene(): SceneBuilderResult {
       leaf.mesh.rotation.z = Math.cos(elapsed * 1.4 + leaf.phase) * 0.6;
     }
 
-    // Update Jude's pose animation
+    // Update Jude's pose animation, subtle head-tracking & chord-strumming idle life
     if (storyState.flags['flag_act1_jude_stage'] === 'shattered' && storyState.flags['flag_act1_vinyl_shattered']) {
       judeRig.setPose('emotional_slump');
+      judeRig.lookTarget = null;
+      judeRig.propAnchor.rotation.z = 0;
     } else if (storyState.flags['flag_act1_ready_to_drive']) {
       judeRig.setPose('idle');
+      judeLookTarget.set(
+        0.1 + Math.sin(elapsed * 0.35) * 1.2,
+        1.42 + Math.sin(elapsed * 0.48) * 0.08,
+        3.8,
+      );
+      judeRig.lookTarget = judeLookTarget;
+      judeRig.propAnchor.rotation.z = 0;
     } else {
       judeRig.setPose('guitar_play');
+      const glanceToFretboard = THREE.MathUtils.smoothstep(Math.sin(elapsed * 0.42), 0.55, 0.95);
+      const porchX = 0.2 + Math.sin(elapsed * 0.34) * 1.35;
+      const porchY = 1.42 + Math.sin(elapsed * 0.5) * 0.1;
+      judeLookTarget.set(
+        THREE.MathUtils.lerp(porchX, 1.82, glanceToFretboard),
+        THREE.MathUtils.lerp(porchY, 0.95, glanceToFretboard),
+        THREE.MathUtils.lerp(3.6, 7.55, glanceToFretboard),
+      );
+      judeRig.lookTarget = judeLookTarget;
+      judeRig.propAnchor.rotation.z = Math.sin(elapsed * 3.8) * 0.035;
     }
     updateCharacterRigAnimation(judeRig, dt, elapsed, 0, 1.3);
   };
@@ -1501,6 +1632,9 @@ export function buildAct1Scene(): SceneBuilderResult {
     if (disposed) return;
     disposed = true;
 
+    frenchDoorCurtains.dispose();
+    glidingBirds.dispose();
+    distantTraffic.dispose();
     judeRig.dispose();
 
     const geometries = new Set<THREE.BufferGeometry>();

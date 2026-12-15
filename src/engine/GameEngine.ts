@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type {
   CharacterId,
   CharacterPose,
@@ -8,6 +9,7 @@ import type {
   HotspotDefinition,
   ProjectedHotspot,
   SceneBuilderResult,
+  SkyPreset,
   StoryState,
   Vec3,
 } from '../types';
@@ -17,6 +19,7 @@ import { createSkyDomeMesh, type SkyDomeController } from '../art/shaders';
 import { evaluateCondition } from '../story/StoryEngine';
 import { CameraController } from './CameraController';
 import { getParticlePresetForSky, ParticleSystem } from './ParticleSystem';
+import { PostProcessPipeline } from './PostProcessPipeline';
 import { RewindFX } from './RewindFX';
 
 export interface GameEngineCallbacks {
@@ -35,6 +38,15 @@ const HOTSPOT_PROJECT_RANGE = 8.0;
 const HOTSPOT_INTERACT_RADIUS = 2.6;
 const FOOTSTEP_STRIDE_METERS = 1.25;
 const BASE_CAMERA_FOV = 48;
+const CURIOUS_GLANCE_RANGE = 4.2;
+
+interface FootstepRipple {
+  mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  age: number;
+  duration: number;
+  startOpacity: number;
+  endScale: number;
+}
 
 function shortestAngleDelta(from: number, to: number): number {
   let diff = (to - from) % (Math.PI * 2);
@@ -82,6 +94,8 @@ export class GameEngine {
   private readonly particleSystem: ParticleSystem;
   private readonly rewindFX: RewindFX;
   private readonly lightningLight: THREE.DirectionalLight;
+  private postProcess: PostProcessPipeline | null = null;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
   private currentScene: SceneBuilderResult | null = null;
   private skyDome: SkyDomeController | null = null;
@@ -119,10 +133,17 @@ export class GameEngine {
   private strideAccum = 0;
   private disposed = false;
 
+  private readonly moveVelocity = new THREE.Vector2(0, 0);
+  private readonly curiousLookTarget = new THREE.Vector3();
+  private footstepLeftNext = true;
+  private readonly footstepRingGeometry: THREE.RingGeometry;
+  private footstepRipples: FootstepRipple[] = [];
+
   private resizeObserver: ResizeObserver | null = null;
 
   private readonly tempVec = new THREE.Vector3();
   private readonly tempProj = new THREE.Vector3();
+  private readonly tempCandidate = new THREE.Vector3();
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement | null;
@@ -236,6 +257,22 @@ export class GameEngine {
     this.camera = new THREE.PerspectiveCamera(BASE_CAMERA_FOV, initW / initH, 0.1, 260);
     this.renderer.setSize(initW, initH, false);
 
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const roomEnv = new RoomEnvironment();
+      this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.42;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      this.envRenderTarget = null;
+    }
+
+    this.footstepRingGeometry = new THREE.RingGeometry(0.055, 0.11, 20);
+    this.footstepRingGeometry.rotateX(-Math.PI / 2);
+
     this.peytonRig = createCharacterRig('peyton');
     this.peytonRig.root.name = 'PeytonRig';
     this.scene.add(this.peytonRig.root);
@@ -255,6 +292,13 @@ export class GameEngine {
         this.callbacks.onRewindIntensity?.(intensity);
       }
     });
+
+    try {
+      this.postProcess = new PostProcessPipeline(this.renderer, this.scene, this.camera);
+      this.postProcess.setSize(initW, initH);
+    } catch {
+      this.postProcess = null;
+    }
 
     this.bindEvents();
     this.syncViewportSize();
@@ -286,6 +330,7 @@ export class GameEngine {
     this.scene.add(this.skyDome.mesh);
 
     this.particleSystem.setPreset(getParticlePresetForSky(sceneResult.skyPreset));
+    this.postProcess?.setMood(sceneResult.skyPreset);
 
     this.peytonRig.root.position.set(
       sceneResult.spawnPoint.x,
@@ -294,6 +339,9 @@ export class GameEngine {
     );
     this.peytonRig.root.rotation.y = sceneResult.spawnYaw;
     this.overridePose = null;
+    this.moveVelocity.set(0, 0);
+    this.strideAccum = 0;
+    this.peytonRig.lookTarget = null;
     this.peytonRig.setPose('idle');
 
     // Align follow camera behind Peyton's initial facing direction
@@ -322,6 +370,7 @@ export class GameEngine {
       this.pressedKeys.clear();
       this.isPointerDragging = false;
       this.activePointerId = null;
+      this.moveVelocity.set(0, 0);
     }
   }
 
@@ -331,6 +380,7 @@ export class GameEngine {
       this.pressedKeys.clear();
       this.isPointerDragging = false;
       this.activePointerId = null;
+      this.moveVelocity.set(0, 0);
     }
   }
 
@@ -477,10 +527,14 @@ export class GameEngine {
     if (settings.quality !== undefined) {
       const maxDpr = settings.quality === 'high' ? 2 : 1.25;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+      this.postProcess?.setQuality(settings.quality);
     }
     if (settings.shadows !== undefined) {
       this.renderer.shadowMap.enabled = settings.shadows;
       this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (settings.paperGrain !== undefined) {
+      this.postProcess?.setPaperGrain(settings.paperGrain);
     }
   }
 
@@ -518,6 +572,18 @@ export class GameEngine {
     this.peytonRig.dispose();
     this.particleSystem.dispose();
     this.rewindFX.reset();
+    this.footstepRingGeometry.dispose();
+
+    if (this.postProcess) {
+      this.postProcess.dispose();
+      this.postProcess = null;
+    }
+
+    if (this.envRenderTarget) {
+      this.scene.environment = null;
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+    }
 
     this.scene.remove(this.peytonRig.root);
     this.scene.remove(this.lightningLight);
@@ -539,7 +605,17 @@ export class GameEngine {
       this.stepSimulation(dt);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.postProcess) {
+      try {
+        this.postProcess.render(this.paused ? 0 : dt);
+      } catch {
+        this.postProcess.dispose();
+        this.postProcess = null;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 
   private stepSimulation(dt: number): void {
@@ -568,13 +644,21 @@ export class GameEngine {
     let moveSpeed = 0;
     if (this.currentScene && this.movementEnabled && mode === 'follow') {
       moveSpeed = this.updatePlayerMovement(dt);
+    } else {
+      this.moveVelocity.set(0, 0);
     }
 
     if (moveSpeed <= 0.05) {
       this.peytonRig.setPose(this.overridePose ?? 'idle');
-      this.strideAccum = 0;
+      if (moveSpeed <= 0.01) {
+        this.strideAccum = 0;
+      }
     } else {
       this.peytonRig.setPose('walk');
+    }
+
+    if (mode === 'follow' && !this.overridePose) {
+      this.updateCuriousHeadGlance(dt);
     }
 
     updateCharacterRigAnimation(this.peytonRig, dt, this.elapsed, moveSpeed);
@@ -585,9 +669,11 @@ export class GameEngine {
 
     this.updateSkyDomeTime();
     this.particleSystem.update(dt, this.elapsed, this.peytonRig.root.position);
+    this.updateFootstepRipples(dt);
 
     this.cameraController.update(dt, this.elapsed, this.peytonRig.root.position);
-    this.rewindFX.update(dt, this.elapsed, this.camera, BASE_CAMERA_FOV);
+    const rewindIntensity = this.rewindFX.update(dt, this.elapsed, this.camera, BASE_CAMERA_FOV);
+    this.postProcess?.setRewindIntensity(rewindIntensity);
 
     this.updateProjectedHotspots();
   }
@@ -601,33 +687,51 @@ export class GameEngine {
     if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight')) rightInput += 1;
     if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft')) rightInput -= 1;
 
-    if (forwardInput === 0 && rightInput === 0) {
-      return 0;
+    let dirX = 0;
+    let dirZ = 0;
+    let hasInput = forwardInput !== 0 || rightInput !== 0;
+
+    if (hasInput) {
+      const yaw = this.cameraController.getCameraYaw();
+      const camForwardX = -Math.sin(yaw);
+      const camForwardZ = -Math.cos(yaw);
+      const camRightX = Math.cos(yaw);
+      const camRightZ = -Math.sin(yaw);
+
+      dirX = camForwardX * forwardInput + camRightX * rightInput;
+      dirZ = camForwardZ * forwardInput + camRightZ * rightInput;
+      const len = Math.hypot(dirX, dirZ);
+      if (len < 0.0001) {
+        hasInput = false;
+        dirX = 0;
+        dirZ = 0;
+      } else {
+        dirX /= len;
+        dirZ /= len;
+      }
     }
-
-    const yaw = this.cameraController.getCameraYaw();
-    const camForwardX = -Math.sin(yaw);
-    const camForwardZ = -Math.cos(yaw);
-    const camRightX = Math.cos(yaw);
-    const camRightZ = -Math.sin(yaw);
-
-    let moveX = camForwardX * forwardInput + camRightX * rightInput;
-    let moveZ = camForwardZ * forwardInput + camRightZ * rightInput;
-    const len = Math.hypot(moveX, moveZ);
-    if (len < 0.0001) return 0;
-
-    moveX /= len;
-    moveZ /= len;
 
     const sprinting =
       this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight');
-    const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
+    const targetSpeed = hasInput ? (sprinting ? SPRINT_SPEED : WALK_SPEED) : 0;
+    const targetVx = dirX * targetSpeed;
+    const targetVz = dirZ * targetSpeed;
+
+    const accelLambda = hasInput ? 11.5 : 14.0;
+    const alpha = 1 - Math.exp(-accelLambda * dt);
+    this.moveVelocity.x = THREE.MathUtils.lerp(this.moveVelocity.x, targetVx, alpha);
+    this.moveVelocity.y = THREE.MathUtils.lerp(this.moveVelocity.y, targetVz, alpha);
+
+    if (!hasInput && this.moveVelocity.lengthSq() < 0.0025) {
+      this.moveVelocity.set(0, 0);
+      return 0;
+    }
 
     const prevX = this.peytonRig.root.position.x;
     const prevZ = this.peytonRig.root.position.z;
 
-    this.peytonRig.root.position.x += moveX * speed * dt;
-    this.peytonRig.root.position.z += moveZ * speed * dt;
+    this.peytonRig.root.position.x += this.moveVelocity.x * dt;
+    this.peytonRig.root.position.z += this.moveVelocity.y * dt;
 
     this.resolveCollisions();
 
@@ -636,18 +740,217 @@ export class GameEngine {
       this.peytonRig.root.position.z - prevZ,
     );
 
-    const targetYaw = Math.atan2(moveX, moveZ);
-    this.peytonRig.root.rotation.y +=
-      shortestAngleDelta(this.peytonRig.root.rotation.y, targetYaw) *
-      Math.min(1, dt * 11);
+    if (hasInput || this.moveVelocity.lengthSq() > 0.08) {
+      const faceX = hasInput ? dirX : this.moveVelocity.x;
+      const faceZ = hasInput ? dirZ : this.moveVelocity.y;
+      if (Math.hypot(faceX, faceZ) > 0.01) {
+        const targetYaw = Math.atan2(faceX, faceZ);
+        this.peytonRig.root.rotation.y +=
+          shortestAngleDelta(this.peytonRig.root.rotation.y, targetYaw) *
+          Math.min(1, dt * 11);
+      }
+    }
 
     this.strideAccum += movedDist;
     if (this.strideAccum >= FOOTSTEP_STRIDE_METERS) {
       this.strideAccum -= FOOTSTEP_STRIDE_METERS;
       this.callbacks.onFootstep?.();
+      this.spawnFootstepRipple(sprinting);
     }
 
     return movedDist / Math.max(dt, 0.0001);
+  }
+
+  private updateCuriousHeadGlance(dt: number): void {
+    if (!this.currentScene || !this.storyState) {
+      this.peytonRig.lookTarget = null;
+      return;
+    }
+
+    const playerPos = this.peytonRig.root.position;
+    const fwdX = Math.sin(this.peytonRig.root.rotation.y);
+    const fwdZ = Math.cos(this.peytonRig.root.rotation.y);
+
+    let bestDist = CURIOUS_GLANCE_RANGE;
+    let found = false;
+    let bestX = 0;
+    let bestY = 0;
+    let bestZ = 0;
+
+    for (const anchor of this.currentScene.hotspots) {
+      const meta = this.hotspotsMeta[anchor.id];
+      if (!meta) continue;
+      if (meta.oneShotFlag && Boolean(this.storyState.flags[meta.oneShotFlag])) continue;
+      if (!evaluateCondition(meta.condition, this.storyState)) continue;
+
+      const cx = anchor.position.x;
+      const cy = anchor.position.y;
+      const cz = anchor.position.z;
+      const dx = cx - playerPos.x;
+      const dz = cz - playerPos.z;
+      const horiz = Math.hypot(dx, dz);
+      if (horiz < 0.35 || horiz > bestDist) continue;
+
+      const forwardDot = (dx * fwdX + dz * fwdZ) / horiz;
+      if (forwardDot < -0.25) continue;
+
+      this.tempCandidate.set(cx, cy, cz);
+      const dist3d = playerPos.distanceTo(this.tempCandidate);
+      if (dist3d >= bestDist) continue;
+
+      this.tempProj.copy(this.tempCandidate).project(this.camera);
+      const visible =
+        this.tempProj.z >= -1 &&
+        this.tempProj.z <= 1 &&
+        Math.abs(this.tempProj.x) <= 1.1 &&
+        Math.abs(this.tempProj.y) <= 1.1;
+      if (!visible) continue;
+
+      bestDist = dist3d;
+      bestX = cx;
+      bestY = cy;
+      bestZ = cz;
+      found = true;
+    }
+
+    const npcs = Object.values(this.currentScene.npcRigs);
+    for (const npcRig of npcs) {
+      if (!npcRig || !npcRig.root.visible) continue;
+      const npcPos = npcRig.root.position;
+      const cx = npcPos.x;
+      const cy = npcPos.y + 1.5;
+      const cz = npcPos.z;
+      const dx = cx - playerPos.x;
+      const dz = cz - playerPos.z;
+      const horiz = Math.hypot(dx, dz);
+      if (horiz < 0.35 || horiz > bestDist) continue;
+
+      const forwardDot = (dx * fwdX + dz * fwdZ) / horiz;
+      if (forwardDot < -0.25) continue;
+
+      this.tempCandidate.set(cx, cy, cz);
+      const dist3d = playerPos.distanceTo(this.tempCandidate);
+      if (dist3d >= bestDist) continue;
+
+      this.tempProj.copy(this.tempCandidate).project(this.camera);
+      const visible =
+        this.tempProj.z >= -1 &&
+        this.tempProj.z <= 1 &&
+        Math.abs(this.tempProj.x) <= 1.1 &&
+        Math.abs(this.tempProj.y) <= 1.1;
+      if (!visible) continue;
+
+      bestDist = dist3d;
+      bestX = cx;
+      bestY = cy;
+      bestZ = cz;
+      found = true;
+    }
+
+    if (found) {
+      this.tempCandidate.set(bestX, bestY, bestZ);
+      if (this.peytonRig.lookTarget === null) {
+        this.curiousLookTarget.copy(this.tempCandidate);
+        this.peytonRig.lookTarget = this.curiousLookTarget;
+      } else {
+        const blend = 1 - Math.exp(-9.0 * dt);
+        this.curiousLookTarget.lerp(this.tempCandidate, blend);
+        this.peytonRig.lookTarget = this.curiousLookTarget;
+      }
+    } else {
+      this.peytonRig.lookTarget = null;
+    }
+  }
+
+  private getFootstepRippleStyle(preset: SkyPreset | undefined): {
+    color: number;
+    opacity: number;
+    endScale: number;
+  } {
+    switch (preset) {
+      case 'indigo_rain':
+      case 'storm_twilight':
+        return { color: 0xaad0f2, opacity: 0.44, endScale: 2.3 };
+      case 'neon_club':
+        return { color: 0xc98eff, opacity: 0.28, endScale: 1.9 };
+      case 'red_darkroom':
+        return { color: 0xd97373, opacity: 0.26, endScale: 1.85 };
+      case 'golden_hour':
+      default:
+        return { color: 0xe6c79c, opacity: 0.28, endScale: 1.95 };
+    }
+  }
+
+  private spawnFootstepRipple(brisk: boolean): void {
+    const style = this.getFootstepRippleStyle(this.currentScene?.skyPreset);
+    const startOpacity = style.opacity * (brisk ? 1.2 : 1.0);
+    const endScale = style.endScale * (brisk ? 1.25 : 1.0);
+
+    if (this.footstepRipples.length >= 8) {
+      const oldest = this.footstepRipples.shift();
+      if (oldest) {
+        this.scene.remove(oldest.mesh);
+        oldest.mesh.material.dispose();
+      }
+    }
+
+    const material = new THREE.MeshBasicMaterial({
+      color: style.color,
+      transparent: true,
+      opacity: startOpacity,
+      depthWrite: false,
+    });
+
+    const mesh = new THREE.Mesh(this.footstepRingGeometry, material);
+    const yaw = this.peytonRig.root.rotation.y;
+    const lateral = this.footstepLeftNext ? -0.11 : 0.11;
+    this.footstepLeftNext = !this.footstepLeftNext;
+
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+
+    mesh.position.set(
+      this.peytonRig.root.position.x + rightX * lateral,
+      this.peytonRig.root.position.y + 0.025,
+      this.peytonRig.root.position.z + rightZ * lateral,
+    );
+    mesh.scale.setScalar(0.55);
+    this.scene.add(mesh);
+
+    this.footstepRipples.push({
+      mesh,
+      age: 0,
+      duration: brisk ? 0.38 : 0.46,
+      startOpacity,
+      endScale,
+    });
+  }
+
+  private updateFootstepRipples(dt: number): void {
+    for (let i = this.footstepRipples.length - 1; i >= 0; i--) {
+      const ripple = this.footstepRipples[i];
+      ripple.age += dt;
+      if (ripple.age >= ripple.duration) {
+        this.scene.remove(ripple.mesh);
+        ripple.mesh.material.dispose();
+        this.footstepRipples.splice(i, 1);
+        continue;
+      }
+
+      const progress = ripple.age / ripple.duration;
+      const eased = 1 - Math.pow(1 - progress, 2);
+      const scale = THREE.MathUtils.lerp(0.55, ripple.endScale, eased);
+      ripple.mesh.scale.setScalar(scale);
+      ripple.mesh.material.opacity = ripple.startOpacity * (1 - progress);
+    }
+  }
+
+  private clearFootstepRipples(): void {
+    for (const ripple of this.footstepRipples) {
+      this.scene.remove(ripple.mesh);
+      ripple.mesh.material.dispose();
+    }
+    this.footstepRipples = [];
   }
 
   private resolveCollisions(): void {
@@ -818,6 +1121,7 @@ export class GameEngine {
     }
 
     this.particleSystem.clearPresetLayers();
+    this.clearFootstepRipples();
     this.lightningLight.intensity = 0;
     this.lastProjectedHotspots = [];
     this.emittedEmptyHotspots = false;
@@ -835,6 +1139,7 @@ export class GameEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.postProcess?.setSize(width, height);
   }
 
   private bindEvents(): void {

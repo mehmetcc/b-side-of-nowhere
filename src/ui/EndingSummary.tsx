@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -36,6 +36,10 @@ interface EndingMeta {
   accentColor: string;
   secondaryColor: string;
   badgeBg: string;
+  postcardImg: string;
+  postcardAlt: string;
+  postcardFilter: string;
+  postcardTintOverlay: string;
   icon: React.ReactNode;
 }
 
@@ -62,6 +66,11 @@ const ENDING_METADATA: Record<EndingId, EndingMeta> = {
     accentColor: '#a83238',
     secondaryColor: '#e8b365',
     badgeBg: 'linear-gradient(135deg, #2e171a 0%, #522922 100%)',
+    postcardImg: './art/ending_play_b_side.jpg',
+    postcardAlt: 'Painted epilogue postcard: Playing the B-Side live across Pinehaven at dawn',
+    postcardFilter: 'saturate(1.06) contrast(1.03)',
+    postcardTintOverlay:
+      'linear-gradient(180deg, rgba(232, 179, 101, 0.08) 0%, rgba(18, 12, 16, 0.56) 100%)',
     icon: <Radio size={26} />,
   },
   rewind_to_october: {
@@ -78,6 +87,11 @@ const ENDING_METADATA: Record<EndingId, EndingMeta> = {
     accentColor: '#c97b1e',
     secondaryColor: '#5bc0cb',
     badgeBg: 'linear-gradient(135deg, #241c14 0%, #3e3123 100%)',
+    postcardImg: './art/ending_play_b_side.jpg',
+    postcardAlt: 'Painted epilogue postcard tinted in golden October rewind light',
+    postcardFilter: 'sepia(0.32) saturate(1.24) hue-rotate(-8deg) brightness(1.02)',
+    postcardTintOverlay:
+      'linear-gradient(135deg, rgba(217, 138, 43, 0.25) 0%, rgba(91, 192, 203, 0.14) 54%, rgba(20, 14, 12, 0.56) 100%)',
     icon: <RotateCcw size={26} />,
   },
   burn_the_highway: {
@@ -93,6 +107,11 @@ const ENDING_METADATA: Record<EndingId, EndingMeta> = {
     accentColor: '#c93b42',
     secondaryColor: '#5bc0cb',
     badgeBg: 'linear-gradient(135deg, #1b1721 0%, #3a1f28 100%)',
+    postcardImg: './art/ending_burn_highway.jpg',
+    postcardAlt: 'Painted epilogue postcard: Southbound Mercury Comet on Highway 101',
+    postcardFilter: 'saturate(1.08) contrast(1.04)',
+    postcardTintOverlay:
+      'linear-gradient(180deg, rgba(201, 59, 66, 0.08) 0%, rgba(16, 12, 18, 0.54) 100%)',
     icon: <Flame size={26} />,
   },
   static_forever: {
@@ -109,6 +128,11 @@ const ENDING_METADATA: Record<EndingId, EndingMeta> = {
     accentColor: '#486c87',
     secondaryColor: '#9aaec7',
     badgeBg: 'linear-gradient(135deg, #171d24 0%, #273440 100%)',
+    postcardImg: './art/ending_play_b_side.jpg',
+    postcardAlt: 'Painted epilogue postcard washed in quiet slate morning static',
+    postcardFilter: 'saturate(0.54) contrast(0.94) brightness(0.92) hue-rotate(14deg)',
+    postcardTintOverlay:
+      'linear-gradient(180deg, rgba(72, 108, 135, 0.34) 0%, rgba(23, 29, 36, 0.62) 100%)',
     icon: <Waves size={26} />,
   },
 };
@@ -197,6 +221,12 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
   onReplayChapters,
   onReturnToTitle,
 }) => {
+  const [postcardError, setPostcardError] = useState(false);
+
+  useEffect(() => {
+    setPostcardError(false);
+  }, [endingId]);
+
   const meta = ENDING_METADATA[endingId] ?? ENDING_METADATA.play_the_b_side;
   const sketchesUnlockedCount = SKETCH_CATALOG.filter((s) =>
     storyState.unlockedSketches.includes(s.id),
@@ -214,6 +244,89 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
       <style>{ENDING_STYLES}</style>
 
       <div className="ending-sheet">
+        {/* ================================================================ */}
+        {/* PAINTED EPILOGUE POSTCARD                                        */}
+        {/* ================================================================ */}
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: 'clamp(210px, 31vw, 310px)',
+            overflow: 'hidden',
+            background: meta.badgeBg,
+            borderBottom: `3px solid ${meta.accentColor}`,
+          }}
+        >
+          {!postcardError ? (
+            <img
+              src={meta.postcardImg}
+              alt={meta.postcardAlt}
+              onError={() => setPostcardError(true)}
+              style={{
+                display: 'block',
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                objectPosition: 'center center',
+                filter: meta.postcardFilter,
+              }}
+            />
+          ) : null}
+
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: meta.postcardTintOverlay,
+              pointerEvents: 'none',
+            }}
+          />
+
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: '12px',
+              border: '1px dashed rgba(244, 235, 217, 0.34)',
+              borderRadius: '4px',
+              pointerEvents: 'none',
+            }}
+          />
+
+          <div
+            style={{
+              position: 'absolute',
+              top: '20px',
+              left: '22px',
+              padding: '4px 10px',
+              borderRadius: '3px',
+              background: 'rgba(18, 13, 16, 0.78)',
+              border: `1px solid ${meta.secondaryColor}`,
+              fontFamily: "'Special Elite', monospace",
+              fontSize: '10.5px',
+              letterSpacing: '0.1em',
+              color: '#f4ebd9',
+            }}
+          >
+            PINEHAVEN, OREGON // {meta.stampLabel}
+          </div>
+
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '18px',
+              right: '22px',
+              fontFamily: "'Caveat', cursive",
+              fontSize: '20px',
+              color: '#faf3e5',
+              textShadow: '0 2px 8px rgba(0, 0, 0, 0.85)',
+            }}
+          >
+            Wish you were here on 91.7 FM
+          </div>
+        </div>
+
         {/* ================================================================ */}
         {/* EMOTIONAL POSTCARD HEADER & EPILOGUE                             */}
         {/* ================================================================ */}

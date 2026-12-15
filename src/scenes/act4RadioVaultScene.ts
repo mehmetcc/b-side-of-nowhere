@@ -18,6 +18,8 @@ import {
 } from '../art/shaders';
 import { createCharacterRig } from '../art/characters';
 import { updateCharacterRigAnimation } from '../art/characterAnimations';
+import { loadGltfProp } from '../art/modelLoader';
+import { audioEngine } from '../audio/AudioEngine';
 import {
   createRadioConsole,
   createTapeReelDeck,
@@ -34,6 +36,12 @@ interface VuLedEntry {
   material: THREE.MeshStandardMaterial;
   channel: number;
   levelIndex: number;
+}
+
+interface PhotoHangerEntry {
+  group: THREE.Object3D;
+  baseRotZ: number;
+  phase: number;
 }
 
 function createLocalCanvasTexture(
@@ -144,7 +152,8 @@ function createSchematicTexture(
 
 function createDistantHorizon(group: THREE.Group): {
   water: WaterMeshController;
-  towerBeacon: THREE.Mesh;
+  towerBeacons: THREE.Mesh[];
+  towerBeaconHalo: THREE.Mesh;
   beaconLight: THREE.PointLight;
 } {
   const horizonGroup = new THREE.Group();
@@ -224,7 +233,7 @@ function createDistantHorizon(group: THREE.Group): {
     }
   }
 
-  // Distant coastal radio relay mast on the bluff with blinking red beacon
+  // Distant coastal radio relay mast on the bluff + window-visible lattice transmission tower
   const mastMat = new THREE.MeshStandardMaterial({
     color: 0x2a242c,
     roughness: 0.6,
@@ -234,13 +243,66 @@ function createDistantHorizon(group: THREE.Group): {
   mast.position.set(-22.5, 4.2, -10.5);
   horizonGroup.add(mast);
 
-  const beaconMat = createEmissiveGlowMaterial(0xff283c, 2.2);
-  const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), beaconMat);
-  towerBeacon.position.set(-22.5, 10.0, -10.5);
-  horizonGroup.add(towerBeacon);
+  const beaconMat = createEmissiveGlowMaterial(0xff283c, 2.4);
+  const farTowerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 10), beaconMat);
+  farTowerBeacon.position.set(-22.5, 10.0, -10.5);
+  horizonGroup.add(farTowerBeacon);
 
-  const beaconLight = new THREE.PointLight(0xff3044, 1.5, 14, 1.5);
-  beaconLight.position.copy(towerBeacon.position);
+  // Closer bluff radio transmission lattice tower directly visible outside the studio dawn window
+  const relayTowerGroup = new THREE.Group();
+  relayTowerGroup.name = 'DawnRadioTransmissionTower';
+  relayTowerGroup.position.set(-18.8, -1.6, -7.2);
+  horizonGroup.add(relayTowerGroup);
+
+  const towerStrutOffsets: [number, number][] = [
+    [-0.24, -0.24],
+    [0.24, -0.24],
+    [-0.24, 0.24],
+    [0.24, 0.24],
+  ];
+  for (const [sx, sz] of towerStrutOffsets) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.042, 4.85, 6), mastMat);
+    leg.position.set(sx * 0.72, 2.42, sz * 0.72);
+    leg.rotation.z = sx * 0.085;
+    leg.rotation.x = -sz * 0.085;
+    relayTowerGroup.add(leg);
+  }
+  for (let tier = 0; tier < 4; tier++) {
+    const ty = 0.8 + tier * 1.1;
+    const tWidth = 0.42 - tier * 0.065;
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(tWidth, 0.035, tWidth), mastMat);
+    collar.position.y = ty;
+    relayTowerGroup.add(collar);
+  }
+  const crossArm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.82), mastMat);
+  crossArm.position.y = 4.25;
+  relayTowerGroup.add(crossArm);
+
+  const antennaSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.03, 0.85, 6), mastMat);
+  antennaSpire.position.y = 5.15;
+  relayTowerGroup.add(antennaSpire);
+
+  const midTowerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), beaconMat);
+  midTowerBeacon.position.set(0, 3.65, 0);
+  relayTowerGroup.add(midTowerBeacon);
+
+  const windowTowerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), beaconMat);
+  windowTowerBeacon.position.set(0, 5.6, 0);
+  relayTowerGroup.add(windowTowerBeacon);
+
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xff283c,
+    transparent: true,
+    opacity: 0.35,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const towerBeaconHalo = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), haloMat);
+  towerBeaconHalo.position.copy(windowTowerBeacon.position);
+  relayTowerGroup.add(towerBeaconHalo);
+
+  const beaconLight = new THREE.PointLight(0xff3044, 1.8, 16, 1.4);
+  beaconLight.position.set(-18.8, 4.0, -7.2);
   horizonGroup.add(beaconLight);
 
   // Subtle dawn horizon backlight glow plane
@@ -248,7 +310,12 @@ function createDistantHorizon(group: THREE.Group): {
   dawnLight.position.set(-26, 7.5, -16);
   horizonGroup.add(dawnLight);
 
-  return { water, towerBeacon, beaconLight };
+  return {
+    water,
+    towerBeacons: [farTowerBeacon, windowTowerBeacon, midTowerBeacon],
+    towerBeaconHalo,
+    beaconLight,
+  };
 }
 
 export function buildAct4Scene(): SceneBuilderResult {
@@ -515,7 +582,7 @@ export function buildAct4Scene(): SceneBuilderResult {
   // ---------------------------------------------------------------------------
   // 3. Distant Dawn Town Horizon outside glass window
   // ---------------------------------------------------------------------------
-  const { water, towerBeacon, beaconLight } = createDistantHorizon(group);
+  const { water, towerBeacons, towerBeaconHalo, beaconLight } = createDistantHorizon(group);
 
   // ---------------------------------------------------------------------------
   // 4. KPINE 91.7 FM Broadcast Studio Props & Hotspots
@@ -527,6 +594,37 @@ export function buildAct4Scene(): SceneBuilderResult {
 
   const leftPlatter = consoleGroup.getObjectByName('leftPlatter') ?? null;
   const rightPlatter = consoleGroup.getObjectByName('rightPlatter') ?? null;
+
+  // Compact walnut equipment riser on left-rear console deck for Poly Haven transceiver
+  const transceiverRiserMat = createPainterlyMaterial({ color: 0x4b2f20, roughness: 0.66 });
+  const transceiverRiserDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(0.48, 0.028, 0.28),
+    transceiverRiserMat,
+  );
+  transceiverRiserDeck.position.set(-0.75, 0.866, -0.3);
+  transceiverRiserDeck.castShadow = true;
+  transceiverRiserDeck.receiveShadow = true;
+  consoleGroup.add(transceiverRiserDeck);
+
+  for (const [rx, rz] of [
+    [-0.95, -0.41],
+    [-0.55, -0.41],
+    [-0.95, -0.19],
+    [-0.55, -0.19],
+  ] as [number, number][]) {
+    const standoff = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.056, 8), steelMat);
+    standoff.position.set(rx, 0.828, rz);
+    consoleGroup.add(standoff);
+  }
+
+  const vintageTransceiver = loadGltfProp('vintage_radio_transceiver', {
+    targetHeight: 0.34,
+    position: [-0.75, 0.88, -0.3],
+    rotationY: 0.18,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  consoleGroup.add(vintageTransceiver);
 
   // Studer 1/4" Reel-to-Reel Tape Deck on walnut rack stand beside console
   const tapeRackGroup = new THREE.Group();
@@ -605,6 +703,18 @@ export function buildAct4Scene(): SceneBuilderResult {
     (c): c is THREE.PointLight => c instanceof THREE.PointLight,
   ) ?? null;
 
+  const onAirTubeMats: THREE.MeshStandardMaterial[] = [];
+  onAirSign.traverse((obj) => {
+    if (
+      obj instanceof THREE.Mesh &&
+      obj.material instanceof THREE.MeshStandardMaterial &&
+      obj.material.emissiveIntensity > 0.5 &&
+      !onAirTubeMats.includes(obj.material)
+    ) {
+      onAirTubeMats.push(obj.material);
+    }
+  });
+
   const onAirCone = createGodRayCone({
     color: 0xff2a4b,
     opacity: 0.12,
@@ -615,6 +725,7 @@ export function buildAct4Scene(): SceneBuilderResult {
   onAirCone.position.set(-2.2, 1.55, -4.25);
   onAirCone.rotation.x = 0.35;
   group.add(onAirCone);
+  const onAirConeMat = onAirCone.material as THREE.ShaderMaterial;
 
   // 4c. Sloane's Binder Desk, Auxiliary Cart Rack & Transmitter Schematic
   const sloaneDeskGroup = new THREE.Group();
@@ -851,6 +962,40 @@ export function buildAct4Scene(): SceneBuilderResult {
   photoLineB.position.set(4.25, 1.96, -3.52);
   photoLineB.rotation.y = 0.08;
   group.add(photoLineB);
+
+  const photoHangers: PhotoHangerEntry[] = [];
+  for (const [lineIdx, line] of [photoLineA, photoLineB].entries()) {
+    line.children.forEach((child, idx) => {
+      if (child instanceof THREE.Group) {
+        photoHangers.push({
+          group: child,
+          baseRotZ: child.rotation.z,
+          phase: lineIdx * 1.9 + idx * 0.72,
+        });
+      }
+    });
+  }
+
+  // Two Poly Haven hanging industrial lamps suspended from trusses over darkroom worktable & vault corridor
+  const hangingLampConfigs: { x: number; y: number; z: number; rotY: number }[] = [
+    { x: 4.5, y: 2.83, z: -2.6, rotY: 0.15 },
+    { x: 8.0, y: 2.83, z: 0.0, rotY: 0.0 },
+  ];
+  const industrialBulbMat = createEmissiveGlowMaterial(0xff243a, 1.9);
+  for (const cfg of hangingLampConfigs) {
+    const lampFixture = loadGltfProp('hanging_industrial_lamp', {
+      targetHeight: 0.48,
+      position: [cfg.x, cfg.y, cfg.z],
+      rotationY: cfg.rotY,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    group.add(lampFixture);
+
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), industrialBulbMat);
+    bulb.position.set(cfg.x, cfg.y + 0.048, cfg.z);
+    group.add(bulb);
+  }
 
   // Red safelight dome & volumetric cone above photo line
   const safelightFixture = new THREE.Mesh(
@@ -1342,9 +1487,11 @@ export function buildAct4Scene(): SceneBuilderResult {
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
     const flags = storyState.flags;
     const isVaultOpen = Boolean(flags.flag_act4_vault_open);
+    const hasMaster = Boolean(flags.flag_act4_has_master);
     const isReelCued = Boolean(flags.flag_act4_reel_cued);
     const isOnAirLive = Boolean(flags.flag_act4_on_air_live);
     const isDevilsBargain = Boolean(flags.flag_act4_devils_bargain);
+    const beatEnergy = audioEngine.getBeatEnergy();
 
     // Animate heavy steel vault door swing & wheel spin
     const targetDoorAngle = isVaultOpen ? -1.72 : 0;
@@ -1357,38 +1504,70 @@ export function buildAct4Scene(): SceneBuilderResult {
     prevVaultAngle = vaultDoorPivot.rotation.y;
     vaultWheel.rotation.x += doorDelta * 3.8;
 
-    // Spin console turntables & Studer tape reels
-    const platterSpeed = isOnAirLive ? 2.4 : isDevilsBargain ? 0.35 : 1.35;
+    // Spin console turntables & Studer master tape reels dynamically with beatEnergy
+    const platterDrive = 0.85 + beatEnergy * 0.45;
+    const platterSpeed = (isOnAirLive ? 2.4 : isDevilsBargain ? 0.35 : 1.35) * platterDrive;
     if (leftPlatter) leftPlatter.rotation.y += platterSpeed * safeDt;
     if (rightPlatter) rightPlatter.rotation.y += platterSpeed * 0.72 * safeDt;
 
-    const reelSpeed = isOnAirLive ? 3.2 : isReelCued ? 1.1 : isDevilsBargain ? 0.0 : 0.45;
+    const baseReelSpeed = isOnAirLive ? 3.2 : isReelCued ? 1.15 : isDevilsBargain ? 0.0 : 0.48;
+    const reelSpeed = baseReelSpeed * (0.78 + beatEnergy * 0.85);
     if (studerReelLeft) studerReelLeft.rotation.z -= reelSpeed * safeDt;
     if (studerReelRight) studerReelRight.rotation.z -= reelSpeed * 1.15 * safeDt;
 
-    // Animate VU meter LED bars
-    for (const entry of vuLeds) {
-      const waveA = Math.sin(elapsed * 7.8 + entry.channel * 1.3);
-      const waveB = Math.cos(elapsed * 13.4 + entry.channel * 0.7);
-      let energy = 0.24 + (waveA * 0.5 + 0.5) * 0.25;
-      if (isOnAirLive) {
-        energy = 0.62 + (waveA * 0.5 + 0.5) * 0.32 + (waveB * 0.5 + 0.5) * 0.14;
-      } else if (isReelCued) {
-        energy = 0.42 + (waveA * 0.5 + 0.5) * 0.28;
-      } else if (isDevilsBargain) {
-        energy = 0.04;
-      }
-      const threshold = (entry.levelIndex + 0.6) / 6.0;
-      const lit = energy >= threshold;
-      entry.material.emissiveIntensity = lit ? (entry.levelIndex >= 4 ? 2.2 : 1.55) : 0.12;
+    if (isOnAirLive || isReelCued) {
+      cuedStatusMat.emissiveIntensity = (isOnAirLive ? 1.65 : 1.25) + beatEnergy * 0.85;
     }
 
-    // Crimson ON AIR sign hum pulse
-    const onAirPulse = isOnAirLive
-      ? 1.85 + Math.sin(elapsed * 5.2) * 0.32
-      : 1.05 + Math.sin(elapsed * 2.1) * 0.12;
+    // Drive console VU meter LEDs dynamically with audioEngine.getBeatEnergy()
+    for (const entry of vuLeds) {
+      const channelShimmer =
+        Math.sin(elapsed * 9.2 + entry.channel * 1.85) * 0.08 +
+        Math.cos(elapsed * 14.6 + entry.channel * 0.9) * 0.05;
+      let energy = 0.14 + beatEnergy * 0.52 + channelShimmer;
+      if (isOnAirLive) {
+        energy = 0.34 + beatEnergy * 0.78 + channelShimmer;
+      } else if (isReelCued) {
+        energy = 0.24 + beatEnergy * 0.62 + channelShimmer;
+      } else if (isDevilsBargain) {
+        energy = 0.03;
+      }
+      const threshold = (entry.levelIndex + 0.55) / 6.0;
+      const lit = energy >= threshold;
+      const peakBoost = 0.85 + beatEnergy * 0.5;
+      entry.material.emissiveIntensity = lit
+        ? (entry.levelIndex >= 4 ? 2.1 : 1.5) * peakBoost
+        : 0.1;
+    }
+
+    // Crimson ON AIR sign glow & god-ray cone driven by beatEnergy
+    const onAirBase = isDevilsBargain ? 0.25 : isOnAirLive ? 1.55 : 0.95;
+    const onAirDynamic = isDevilsBargain ? 0.0 : beatEnergy * (isOnAirLive ? 1.25 : 0.65);
+    const onAirHum = Math.sin(elapsed * (isOnAirLive ? 5.2 : 2.1)) * (isOnAirLive ? 0.18 : 0.08);
+    const onAirGlow = Math.max(0.15, onAirBase + onAirDynamic + onAirHum);
     if (onAirPointLight) {
-      onAirPointLight.intensity = onAirPulse;
+      onAirPointLight.intensity = onAirGlow;
+    }
+    for (const tubeMat of onAirTubeMats) {
+      tubeMat.emissiveIntensity = isDevilsBargain
+        ? 0.35
+        : 1.45 + beatEnergy * (isOnAirLive ? 1.45 : 0.85);
+    }
+    if (onAirConeMat.uniforms?.uOpacity) {
+      onAirConeMat.uniforms.uOpacity.value = isDevilsBargain
+        ? 0.02
+        : (isOnAirLive ? 0.13 : 0.08) + beatEnergy * (isOnAirLive ? 0.11 : 0.05);
+    }
+
+    // Darkroom safelight & vault tension pulse
+    const tensionPulse = Math.sin(elapsed * (isOnAirLive ? 3.8 : 1.7)) * 0.14;
+    darkroomRedLightA.intensity = (isVaultOpen ? 2.15 : 2.35) + tensionPulse;
+    darkroomRedLightB.intensity = (isVaultOpen ? 1.95 : 2.2) - tensionPulse * 0.8;
+    doorBleedLight.intensity = 1.2 + Math.sin(elapsed * 2.4 + 0.7) * 0.12;
+    industrialBulbMat.emissiveIntensity = 1.75 + Math.sin(elapsed * 2.1) * 0.2;
+
+    if (isVaultOpen && !hasMaster) {
+      vaultInteriorLight.intensity = 2.4 + Math.sin(elapsed * 2.6) * 0.25;
     }
 
     // Keypad red blink when locked
@@ -1396,16 +1575,31 @@ export function buildAct4Scene(): SceneBuilderResult {
       keypadLedMat.emissiveIntensity = 0.7 + Math.max(0, Math.sin(elapsed * 3.8)) * 1.1;
     }
 
-    // Gentle sway on hanging darkroom contact sheets
-    photoLineA.rotation.x = Math.sin(elapsed * 0.95) * 0.025;
-    photoLineB.rotation.x = Math.sin(elapsed * 0.82 + 1.4) * 0.028;
+    // Gently sway hanging darkroom photo strips in the studio ventilation draft
+    photoLineA.rotation.x = Math.sin(elapsed * 0.95) * 0.028 + Math.sin(elapsed * 2.15) * 0.009;
+    photoLineB.rotation.x =
+      Math.sin(elapsed * 0.82 + 1.4) * 0.032 + Math.cos(elapsed * 1.95 + 0.6) * 0.01;
+    for (const hanger of photoHangers) {
+      hanger.group.rotation.x =
+        Math.sin(elapsed * 1.45 + hanger.phase) * 0.048 +
+        Math.sin(elapsed * 2.7 + hanger.phase * 1.3) * 0.016;
+      hanger.group.rotation.z =
+        hanger.baseRotZ + Math.cos(elapsed * 1.12 + hanger.phase * 0.8) * 0.024;
+    }
 
-    // Distant coastal water & tower aviation beacon blink
+    // Distant coastal water & blinking red radio transmission tower light outside dawn window
     water.update(elapsed);
     const beaconPulse = Math.pow(Math.max(0, Math.sin(elapsed * 2.2)), 4);
-    beaconLight.intensity = 0.4 + beaconPulse * 2.4;
-    const beaconMat = towerBeacon.material as THREE.MeshStandardMaterial;
-    beaconMat.emissiveIntensity = 0.6 + beaconPulse * 2.2;
+    const liveBeaconBoost = isOnAirLive ? 0.35 + beatEnergy * 0.45 : 0.0;
+    beaconLight.intensity = 0.45 + beaconPulse * (2.6 + liveBeaconBoost);
+    for (const beacon of towerBeacons) {
+      const beaconMat = beacon.material as THREE.MeshStandardMaterial;
+      beaconMat.emissiveIntensity = 0.55 + beaconPulse * (2.5 + liveBeaconBoost);
+    }
+    const haloMat = towerBeaconHalo.material as THREE.MeshBasicMaterial;
+    haloMat.opacity = 0.08 + beaconPulse * 0.48;
+    const haloScale = 0.85 + beaconPulse * 0.55;
+    towerBeaconHalo.scale.setScalar(haloScale);
 
     // Update NPC rigs (Sloane at desk, Julian in darkroom)
     sloaneRig.lookTarget = new THREE.Vector3(
@@ -1442,7 +1636,12 @@ export function buildAct4Scene(): SceneBuilderResult {
     };
   };
 
+  let disposed = false;
+
   const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+
     for (const rig of Object.values(npcRigs)) {
       rig?.dispose();
     }

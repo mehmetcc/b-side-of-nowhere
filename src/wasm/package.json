@@ -1,0 +1,15 @@
+{
+  "name": "bson_sim",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "bson_sim_bg.wasm",
+    "bson_sim.js",
+    "bson_sim.d.ts"
+  ],
+  "main": "bson_sim.js",
+  "types": "bson_sim.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

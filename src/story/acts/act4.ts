@@ -311,34 +311,43 @@ export const act4Script: ActScript = {
         playSfx: 'ink_click',
         trustDelta: { mara: 4, elena: 4 },
       },
-      text: 'Clotheslined across the darkroom alcove under the crimson safelight hang three long strips of 35mm contact sheets. You pull a jeweler’s loupe closer—and your stomach drops through the floorboards.',
+      text: 'Clotheslined across the darkroom alcove under the crimson safelight hang three long strips of 35mm contact sheets—and directly beneath them sits a wide porcelain developing tray, half-full of gently rocking chemical bath. Something pale is already surfacing inside the red liquid.',
       nextNodeId: 'darkroom_photos_2',
     },
 
     darkroom_photos_2: {
       id: 'darkroom_photos_2',
-      speaker: 'peyton',
-      mood: 'vulnerable',
-      cameraFocus: 'peyton',
-      text: 'That’s Mom at the mixing board—the faded flannel she wore the last autumn before she got sick. And leaning right over her shoulder, grinning with a grease pencil clamped between her teeth... that’s Mara.',
+      speaker: 'narrator',
+      mood: 'ghostly',
+      cameraFocus: 'hotspot',
+      text: 'You pick up the bamboo-tipped tongs from the wet counter and tip the tray an inch. Stop-bath fumes sting your eyes as silver halides ghost upward through the crimson liquid—first the twin VU meters of a portable 4-track deck, then two pairs of flannel sleeves pushed to the elbows, then two young faces tilted close together in mid-laugh.',
       nextNodeId: 'darkroom_photos_3',
     },
 
     darkroom_photos_3: {
       id: 'darkroom_photos_3',
       speaker: 'peyton',
-      mood: 'desperate',
-      cameraFocus: 'hotspot',
-      text: 'Not from when we were kids—the date stamp on the corner reads two weeks before Mom passed. Mara was coming here behind my back, cutting a secret B-side session with Mom in Julian’s booth. Why didn’t either of them tell me?',
+      mood: 'vulnerable',
+      cameraFocus: 'peyton',
+      text: 'You pinch one corner of the wet print with the tongs and lift it over the tray lip, watching dark droplets tick back into the bath. Your breath locks in your chest. It’s Mom—Elena, twenty-seven, flannel collar open and cheeks flushed even in monochrome red—laughing right over a Tascam 4-track in 1989 beside Mara, a grease pencil clamped sideways between Mara’s teeth. Along the negative border, Julian’s red grease pencil reads: "SEPT ’89 — LATE SESSION, UNCREDITED."',
       nextNodeId: 'darkroom_photos_4',
     },
 
     darkroom_photos_4: {
       id: 'darkroom_photos_4',
       speaker: 'peyton',
-      mood: 'angry',
+      mood: 'vulnerable',
       cameraFocus: 'peyton',
-      text: 'Wait—look at the bottom frame. Julian’s hand is on the studio door latch, and Mara is shoving a reel into the vault behind Mom’s back. She wasn’t hiding it from me. They were hiding it from him.',
+      text: 'You’ve only ever known Mom through faded driveway snapshots, hospital quiet, and the brittle lacquer of a single pressing. Seeing her young and alive under the red safelight—head thrown back, hand steady on the 4-track’s pitch wheel, fearless in the middle of making something loud—knocks the wind straight out of your lungs. The tongs tremble against your gloved fingers until the wet print sways like a pendulum.',
+      nextNodeId: 'darkroom_photos_5',
+    },
+
+    darkroom_photos_5: {
+      id: 'darkroom_photos_5',
+      speaker: 'peyton',
+      mood: 'angry',
+      cameraFocus: 'hotspot',
+      text: 'Swallowing hard, you clip the print beside the hanging contact strips and scan the bottom frames. Julian’s tailored coat cuff is already on the studio door latch while Mara slides a quarter-inch reel behind Mom’s back toward the steel vault. He didn’t just bury Mom’s 1989 session—he kept the proof submerged in his own chemical darkroom so nobody would ever see them together or trace that B-side back here.',
       nextNodeId: null,
     },
 
@@ -583,7 +592,7 @@ export const act4Script: ActScript = {
       speaker: 'peyton',
       mood: 'vulnerable',
       cameraFocus: 'peyton',
-      text: 'The padded stool creaks beneath you as you lean your forehead briefly against the cool acoustic glass. Rain beads down the outside pane while the 91.7 carrier hums through your boots, steady as a heartbeat.',
+      text: 'The padded stool creaks beneath you as you press your forehead briefly against the cool acoustic glass. A dull copper ache beats behind your eyes—the silver Walkman inside your jacket humming hot against your ribs—while rain beads down the outside pane and the 91.7 carrier steadies beneath your boots.',
       nextNodeId: null,
     },
 
@@ -833,7 +842,16 @@ export const act4Script: ActScript = {
       speaker: 'julian',
       mood: 'angry',
       cameraFocus: 'julian',
-      text: '"Put that back on the shelf, Peyton." His voice drops an octave—no radio polish left in it. From his inside coat pocket he slides a thick folded document and a brass Zippo, snapping the lid open with his thumb. "You recognize this watermark? The Static Room’s overdue lease—plus the signed complaint against Jude for those stolen amps at the pawnshop."',
+      text: '"Put that back on the shelf, Peyton." Julian’s voice drops an octave—no radio polish left in it. He steps smoothly between you and the studio door, cutting off the amber spill from Sloane’s desk, and snaps a stainless film tong once against the steel sink lip. From his inside coat pocket he slides a thick folded contract and a heavy brass Zippo, flipping the lid open with his thumb.',
+      nextNodeId: 'julian_standoff_toll',
+    },
+
+    julian_standoff_toll: {
+      id: 'julian_standoff_toll',
+      speaker: 'narrator',
+      mood: 'desperate',
+      cameraFocus: 'peyton',
+      text: 'Inside your jacket, Mom’s silver Walkman pulses hot enough to blister through your shirt—sending a sharp metallic sting up behind your eyes. Warm blood wells sudden and slick at your left nostril, black as ink under the crimson safelight. Julian catches your gloved hand snap toward your lip, and his expression flattens into cold calculation. "Rewinding the night has a ceiling, doesn’t it, Miss Vance?"',
       nextNodeId: 'julian_standoff_threat',
     },
 
@@ -842,11 +860,11 @@ export const act4Script: ActScript = {
       speaker: 'julian',
       mood: 'guarded',
       cameraFocus: 'julian',
-      text: '"Cole’s fifty-four years old with bad knees and a mortgage tied to that bar. And Jude? One phone call from me and he spends his twenties in state custody. Hand me Elena’s master, walk out into the rain, and I burn this paper right here in the sink."',
+      text: '"Recognize this watermark?" He holds the folded page an inch from the unlit Zippo chimney, close enough to rattle your pulse. "The Static Room’s overdue lease—plus the signed complaint against Jude for those stolen amps at Tidewater Pawn. Cole’s fifty-four with bad knees and every dime sunk in those floorboards. One call from me and Jude spends his twenties in state custody. Hand me Elena’s master before your head splits open, walk into the rain, and I drop both papers in the sink."',
       options: [
         {
           id: 'standoff_opt_nosebleed',
-          text: 'Wipe warm blood from your lip—the Walkman is burning hot against your ribs.',
+          text: 'Swipe hot blood from your upper lip—the Walkman is scorching your ribs and your vision tunnels.',
           nextNodeId: 'julian_nosebleed_reflection',
           condition: { minRewinds: 1 },
           effects: {
@@ -883,7 +901,7 @@ export const act4Script: ActScript = {
       speaker: 'peyton',
       mood: 'desperate',
       cameraFocus: 'peyton',
-      text: 'A sudden metallic taste floods your mouth. When you swipe the back of your glove across your upper lip, it comes away dark black under the red safelight. Every rewind is tearing a thinner seam through your head—like tape stretched past breaking. You can’t keep rewinding this town forever. Whatever you choose next has to stick.',
+      text: 'Hot blood smears black across your knuckles when you wipe your lip, copper-thick on your tongue while a high siren whine climbs behind your temples. Every rewind is carving a thinner groove straight through your skull—magnetic oxide stretched until the ribbon turns translucent and starts to snap. The darkroom tilts around Julian’s brass Zippo. You can’t pull another second back after this. Whatever leaves your hands next stays permanent.',
       options: [
         {
           id: 'nosebleed_opt_expose',
@@ -904,7 +922,7 @@ export const act4Script: ActScript = {
         },
         {
           id: 'nosebleed_opt_face_him',
-          text: 'Swallow the blood and face him down.',
+          text: 'Bite down through the copper taste, steady the master box, and face him down.',
           nextNodeId: 'julian_choice_setup',
         },
       ],
@@ -915,7 +933,7 @@ export const act4Script: ActScript = {
       speaker: 'peyton',
       mood: 'angry',
       cameraFocus: 'peyton',
-      text: 'You step right under the talkback grid above the sink—straight into Sloane’s Patch 7B range—and hold your voice steady. "Say that again for 91.7, Julian! Say how you forged buyouts on Harbor & Pine, buried Elena Mercer’s royalties, and locked Mara’s last tape in a vault because she caught you stealing from every kid in Pinehaven!"',
+      text: 'Ignoring the blood warming your chin and the hammer behind your eyes, you sidestep onto the wet linoleum straight beneath the talkback grid above the sink—dead center in Sloane’s Patch 7B pickup—and keep your voice razor-level. "Say that again for 91.7, Julian! Say how you forged buyouts on Harbor & Pine, buried Elena Mercer’s 1989 royalties, and locked Mara’s last reel in a vault because she caught you robbing every band in Pinehaven!"',
       nextNodeId: 'julian_expose_open_mic_2',
     },
 
@@ -924,7 +942,7 @@ export const act4Script: ActScript = {
       speaker: 'sloane',
       mood: 'warm',
       cameraFocus: 'sloane',
-      text: 'The talkback speaker crackles with sudden, razor-sharp feedback as Sloane slams Patch 7B open. "You’re live across the entire coast, Julian. Every fisherman on the jetty and every cruiser on 101 just heard you wave a forged lease and threaten a kid."',
+      text: 'The ceiling speaker snaps with sudden, surgical feedback as Sloane slams Patch 7B wide open. "You’re live past the limiter across the whole coast, Julian. Every crab boat on the jetty and every cruiser on Highway 101 just heard you wave a forged lease and threaten a twenty-year-old kid."',
       nextNodeId: 'julian_expose_open_mic_3',
     },
 
@@ -933,7 +951,7 @@ export const act4Script: ActScript = {
       speaker: 'julian',
       mood: 'desperate',
       cameraFocus: 'julian',
-      text: 'Julian’s jaw locks hard enough to crack. He lunges toward the darkroom intercom, then freezes—his thumb still hovering over the Zippo wheel. "Turn that off, Sloane! Peyton, listen to me—the tape hasn’t rolled yet! If you walk away right now and hand me that reel, my lawyers bury the mic clip as a hoax and I still shred Cole’s lease and Jude’s file!"',
+      text: 'Julian’s jaw locks hard enough to crack. He lunges across the narrow aisle—knocking a tray of stop-bath sideways over his polished shoes—before skidding short a foot from the master box in your chest. "Kill that talkback, Sloane!" he snarls, thumb trembling over the Zippo flint. "Peyton, listen to me—the tape hasn’t spun yet! Hand me that reel right now, my attorneys bury the mic clip as a stunt, and I still shred Cole’s lease and Jude’s file!"',
       nextNodeId: 'julian_major_choice',
     },
 
@@ -942,7 +960,7 @@ export const act4Script: ActScript = {
       speaker: 'julian',
       mood: 'guarded',
       cameraFocus: 'julian',
-      text: '"Mara was reckless, Peyton—just like your mother. She thought one messy B-side would topple a radio network. All it ever buys is ash." Julian flicks the Zippo open, yellow flame trembling against the edge of The Static Room’s lease. "Make your choice. The song, or the people still breathing in this town."',
+      text: '"Mara thought one crooked B-side could outrun a broadcast license, just like your mother did," Julian hisses, spinning the flint wheel so a sharp yellow flame flares two millimeters from the corner of The Static Room’s lease. The chemical air shimmers with heat. "Every second you stall, your pulse is hammering harder behind those eyes. Make your trade. Four inches of dead oxide—or the people still breathing in this town."',
       nextNodeId: 'julian_major_choice',
     },
 
@@ -951,7 +969,7 @@ export const act4Script: ActScript = {
       speaker: 'peyton',
       mood: 'desperate',
       cameraFocus: 'peyton',
-      text: 'The red safelight feels like the inside of a heartbeat. On one side: Cole’s life work and Jude’s last chance out of cuffs. On the other: Mom and Mara’s voices, waiting on four inches of oxide to finally break the silence.',
+      text: 'The red safelight pulses in time with the ringing behind your skull. A single drop of blood spots the blue painter’s tape on Mom’s master box. On one edge of the wire: Cole’s life work and Jude’s freedom, curling closer to brass flame. On the other: Elena and Mara’s voices, waiting to shatter thirty-seven years of quiet.',
       options: [
         {
           id: 'choice_opt_broadcast_side_b',
@@ -1034,7 +1052,7 @@ export const act4Script: ActScript = {
       speaker: 'narrator',
       mood: 'angry',
       cameraFocus: 'wide',
-      text: 'You shove past Julian’s outstretched arm, yank the darkroom latch, and lunge for the broadcast desk. Sloane already has Patch 7B wide open and the Studer deck spinning; as Channel 4 slides all the way into the red, an acoustic twelve-string blooms out of forty years of static, followed by Mara’s unmistakable laugh right before the first chorus.',
+      text: 'You shove past Julian’s outstretched forearm, yank the darkroom latch clear, and lunge into the broadcast booth. Sloane already has Patch 7B wide open and the Studer capstan spinning; as you slam Channel 4 all the way into the red, an acoustic twelve-string blooms out of thirty-seven years of static, followed by Mara’s unmistakable laugh right before the first chorus.',
       nextNodeId: 'julian_branch_broadcast_2',
     },
 
@@ -1043,7 +1061,7 @@ export const act4Script: ActScript = {
       speaker: 'julian',
       mood: 'angry',
       cameraFocus: 'julian',
-      text: 'Julian’s Zippo clicks shut. His face goes bone-pale in the crimson glow of the ON AIR sign. "You just burned every bridge left standing in this county, Peyton. By morning, I’ll own the gravel under Cole’s club—and you’ll still be alone on that roof."',
+      text: 'Julian’s Zippo snaps shut with a metallic crack. In the crimson glare of the ON AIR sign, his composure finally tears open. "You just burned every bridge left standing in this county, Peyton. By morning, I’ll own the gravel under Cole’s club—and you’ll still be bleeding alone on that roof."',
       nextNodeId: 'julian_branch_broadcast_3',
     },
 
@@ -1052,7 +1070,7 @@ export const act4Script: ActScript = {
       speaker: 'peyton',
       mood: 'desperate',
       cameraFocus: 'peyton',
-      text: 'The stairwell door rattles as storm wind tears up from the harbor. Above us, the 91.7 tower beacon bleeds red into the clouds. Whatever is waiting on that rooftop—Mara, the storm, or the end of October—it’s time to go up.',
+      text: 'You wipe the copper smear from your lip against your sleeve as the stairwell door rattles under storm wind tearing up from the harbor. Above us, the 91.7 tower beacon bleeds red into the clouds. Whatever is waiting on that rooftop—Mara, the storm, or the end of October—it’s time to go up.',
       nextNodeId: null,
     },
 
@@ -1061,7 +1079,7 @@ export const act4Script: ActScript = {
       speaker: 'narrator',
       mood: 'vulnerable',
       cameraFocus: 'wide',
-      text: 'Your fingers go numb as you hold the cardboard box out across the chemical tray. Julian’s hand closes over Mom’s handwriting and Mara’s blue tape with surgical calm. True to his word, he touches the Zippo flame to the corner of The Static Room’s lease and drops the curling black ash into the steel sink.',
+      text: 'Your fingers go numb as you extend the cardboard box across the chemical tray. Julian’s hand closes over Mom’s handwriting and Mara’s blue tape with surgical calm. True to his word, he touches the Zippo flame to the corner of The Static Room’s lease and drops the curling black ash into the steel sink.',
       nextNodeId: 'julian_branch_bargain_2',
     },
 
@@ -1070,7 +1088,7 @@ export const act4Script: ActScript = {
       speaker: 'julian',
       mood: 'neutral',
       cameraFocus: 'julian',
-      text: '"Wise girl," Julian murmurs, sliding the master reel into his coat and tearing Jude’s pawn complaint clean down the spine. "Cole opens his doors tomorrow. Your drummer sleeps in his own bed. And nobody has to hear ghosts on the radio anymore."',
+      text: '"Wise girl," Julian murmurs, sliding the master reel into his coat and tearing Jude’s pawn complaint clean down the spine. "Cole opens his doors tomorrow. Your drummer sleeps in his own bed. And nobody has to hear ghosts—or break their own skull chasing them—on the radio anymore."',
       nextNodeId: 'julian_branch_bargain_3',
     },
 
@@ -1079,7 +1097,7 @@ export const act4Script: ActScript = {
       speaker: 'peyton',
       mood: 'vulnerable',
       cameraFocus: 'peyton',
-      text: 'Sloane stares at you through the booth glass like you just cut the strings off her bass mid-song. My hand tightens around the Walkman in my pocket—still holding one last cassette, still warm, still humming. Only place left to go is up into the storm.',
+      text: 'Sloane stares at you through the booth glass like you just cut the strings off her bass mid-song. My hand tightens around the Walkman scorching my pocket—still holding one last cassette, still humming while the blood dries cold on my knuckles. Only place left to go is up into the storm.',
       nextNodeId: null,
     },
 

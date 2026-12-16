@@ -1,17 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Bookmark,
-  ChevronRight,
-  CloudRain,
-  Flame,
-  Heart,
-  Radio,
-  Rewind,
-  Shield,
-  Sparkles,
-  Zap,
-} from 'lucide-react';
+import { AlertTriangle, ChevronRight, Rewind } from 'lucide-react';
 import type {
   CharacterId,
   DialogueNode,
@@ -35,18 +23,6 @@ type SpeakerKey = CharacterId | 'narrator';
 interface SpeakerVisualTheme {
   name: string;
   accent: string;
-  badgeBg: string;
-  badgeText: string;
-  washTint: string;
-  tiltDeg: string;
-}
-
-interface MoodVisualMeta {
-  label: string;
-  color: string;
-  bg: string;
-  border: string;
-  Icon: React.ComponentType<{ size?: number; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 }
 
 const BIO_BY_ID = new Map(CHARACTER_BIOS.map((bio) => [bio.id, bio]));
@@ -58,132 +34,42 @@ function buildSpeakerThemeMap(): Record<SpeakerKey, SpeakerVisualTheme> {
     BIO_BY_ID.get(id)?.name ?? fallback;
 
   return {
-    peyton: {
-      name: 'Peyton',
-      accent: '#d87066',
-      badgeBg: 'linear-gradient(135deg, #7f2933 0%, #5c1b23 100%)',
-      badgeText: '#fdf3ea',
-      washTint: 'rgba(216, 112, 102, 0.14)',
-      tiltDeg: '-1.3deg',
-    },
-    jude: {
-      name: getName('jude', 'Jude'),
-      accent: getColor('jude', '#6b92c4'),
-      badgeBg: 'linear-gradient(135deg, #355072 0%, #243852 100%)',
-      badgeText: '#eef4fc',
-      washTint: 'rgba(107, 146, 196, 0.15)',
-      tiltDeg: '-0.9deg',
-    },
-    sloane: {
-      name: getName('sloane', 'Sloane'),
-      accent: getColor('sloane', '#d99b38'),
-      badgeBg: 'linear-gradient(135deg, #875c17 0%, #5e3e0d 100%)',
-      badgeText: '#fff6e4',
-      washTint: 'rgba(217, 155, 56, 0.15)',
-      tiltDeg: '-1.6deg',
-    },
-    cole: {
-      name: getName('cole', 'Cole'),
-      accent: getColor('cole', '#c47747'),
-      badgeBg: 'linear-gradient(135deg, #6e3c20 0%, #4d2814 100%)',
-      badgeText: '#fcf0e6',
-      washTint: 'rgba(196, 119, 71, 0.15)',
-      tiltDeg: '-0.8deg',
-    },
-    mara: {
-      name: getName('mara', 'Mara Vance'),
-      accent: getColor('mara', '#57a8b5'),
-      badgeBg: 'linear-gradient(135deg, #245b66 0%, #163e47 100%)',
-      badgeText: '#e9fafc',
-      washTint: 'rgba(87, 168, 181, 0.16)',
-      tiltDeg: '-1.4deg',
-    },
-    julian: {
-      name: getName('julian', 'Julian Cross'),
-      accent: getColor('julian', '#9aaec7'),
-      badgeBg: 'linear-gradient(135deg, #3b4656 0%, #232a35 100%)',
-      badgeText: '#edf2f9',
-      washTint: 'rgba(154, 174, 199, 0.14)',
-      tiltDeg: '-0.5deg',
-    },
-    elena: {
-      name: getName('elena', 'Elena Mercer'),
-      accent: getColor('elena', '#e8b365'),
-      badgeBg: 'linear-gradient(135deg, #855a21 0%, #5c3c13 100%)',
-      badgeText: '#fff8ea',
-      washTint: 'rgba(232, 179, 101, 0.17)',
-      tiltDeg: '-1.1deg',
-    },
-    narrator: {
-      name: 'Field Note',
-      accent: '#b7afa3',
-      badgeBg: 'linear-gradient(135deg, #3c3834 0%, #262321 100%)',
-      badgeText: '#ede7dc',
-      washTint: 'rgba(183, 175, 163, 0.11)',
-      tiltDeg: '-0.7deg',
-    },
+    peyton: { name: 'Peyton', accent: '#d87066' },
+    jude: { name: getName('jude', 'Jude'), accent: getColor('jude', '#6b92c4') },
+    sloane: { name: getName('sloane', 'Sloane'), accent: getColor('sloane', '#d99b38') },
+    cole: { name: getName('cole', 'Cole'), accent: getColor('cole', '#c47747') },
+    mara: { name: getName('mara', 'Mara Vance'), accent: getColor('mara', '#57a8b5') },
+    julian: { name: getName('julian', 'Julian Cross'), accent: getColor('julian', '#9aaec7') },
+    elena: { name: getName('elena', 'Elena Mercer'), accent: getColor('elena', '#e8b365') },
+    narrator: { name: 'Field Note', accent: '#b7afa3' },
   };
 }
 
 const SPEAKER_THEMES = buildSpeakerThemeMap();
 
-const MOOD_META: Record<Exclude<SpeakerMood, 'neutral'>, MoodVisualMeta> = {
-  guarded: {
-    label: 'Guarded',
-    color: '#9db8d8',
-    bg: 'rgba(65, 89, 120, 0.34)',
-    border: 'rgba(157, 184, 216, 0.4)',
-    Icon: Shield,
-  },
-  warm: {
-    label: 'Warm',
-    color: '#f2c16b',
-    bg: 'rgba(145, 97, 32, 0.34)',
-    border: 'rgba(242, 193, 107, 0.42)',
-    Icon: Heart,
-  },
-  vulnerable: {
-    label: 'Vulnerable',
-    color: '#d8a6b6',
-    bg: 'rgba(115, 62, 82, 0.34)',
-    border: 'rgba(216, 166, 182, 0.4)',
-    Icon: CloudRain,
-  },
-  angry: {
-    label: 'Heated',
-    color: '#f07c64',
-    bg: 'rgba(148, 45, 34, 0.38)',
-    border: 'rgba(240, 124, 100, 0.48)',
-    Icon: Flame,
-  },
-  ghostly: {
-    label: 'Echo / Static',
-    color: '#73d8e2',
-    bg: 'rgba(32, 106, 117, 0.36)',
-    border: 'rgba(115, 216, 226, 0.46)',
-    Icon: Radio,
-  },
-  desperate: {
-    label: 'Urgent',
-    color: '#f59c62',
-    bg: 'rgba(153, 66, 28, 0.4)',
-    border: 'rgba(245, 156, 98, 0.5)',
-    Icon: Zap,
-  },
+const MOOD_ACCENT: Record<SpeakerMood, string> = {
+  neutral: '#b7afa3',
+  guarded: '#9db8d8',
+  warm: '#f2c16b',
+  vulnerable: '#d8a6b6',
+  angry: '#f07c64',
+  ghostly: '#73d8e2',
+  desperate: '#f59c62',
 };
 
-const CHOICE_SHAPES = [
-  '8px 18px 10px 14px / 14px 9px 16px 7px',
-  '14px 9px 16px 8px / 9px 16px 8px 14px',
-  '10px 15px 8px 17px / 15px 8px 14px 9px',
-  '16px 10px 14px 9px / 8px 14px 10px 15px',
+/** Spatial offsets that give choices a hand-scattered "chalk cluster" feel. */
+const CHOICE_POSES = [
+  { transform: 'translateY(0px) rotate(-0.6deg)' },
+  { transform: 'translateY(10px) rotate(0.7deg)' },
+  { transform: 'translateY(0px) rotate(0.5deg)' },
+  { transform: 'translateY(10px) rotate(-0.5deg)' },
 ];
 
 const OVERLAY_STYLES = `
 @keyframes bsideDialogueFadeIn {
   0% {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(6px);
   }
   100% {
     opacity: 1;
@@ -191,44 +77,42 @@ const OVERLAY_STYLES = `
   }
 }
 
-@keyframes bsideMajorPulse {
-  0%, 100% {
-    box-shadow:
-      0 0 0 1px rgba(242, 163, 74, 0.48),
-      0 0 22px rgba(232, 118, 62, 0.22),
-      0 8px 20px rgba(0, 0, 0, 0.45);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1.5px rgba(248, 192, 106, 0.72),
-      0 0 30px rgba(232, 118, 62, 0.36),
-      0 10px 24px rgba(0, 0, 0, 0.52);
-  }
-}
-
-@keyframes bsideInsightShimmer {
-  0%, 100% {
-    box-shadow:
-      0 0 0 1px rgba(92, 222, 232, 0.54),
-      0 0 18px rgba(87, 198, 214, 0.24),
-      0 0 28px rgba(232, 179, 101, 0.16);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1.5px rgba(240, 195, 110, 0.68),
-      0 0 24px rgba(87, 198, 214, 0.36),
-      0 0 34px rgba(232, 179, 101, 0.26);
-  }
-}
-
 @keyframes bsidePromptNudge {
   0%, 100% {
     transform: translateX(0);
-    opacity: 0.88;
+    opacity: 0.78;
   }
   50% {
-    transform: translateX(3px);
+    transform: translateX(4px);
     opacity: 1;
+  }
+}
+
+@keyframes bsideInsightGlow {
+  0%, 100% {
+    text-shadow:
+      0 0 8px rgba(87, 208, 222, 0.55),
+      0 0 18px rgba(87, 208, 222, 0.3);
+    opacity: 0.86;
+  }
+  50% {
+    text-shadow:
+      0 0 12px rgba(132, 238, 246, 0.85),
+      0 0 26px rgba(87, 208, 222, 0.5);
+    opacity: 1;
+  }
+}
+
+@keyframes bsideMajorHalo {
+  0%, 100% {
+    text-shadow:
+      0 0 6px rgba(214, 48, 49, 0.35),
+      0 0 16px rgba(178, 34, 34, 0.22);
+  }
+  50% {
+    text-shadow:
+      0 0 10px rgba(220, 60, 60, 0.6),
+      0 0 24px rgba(178, 34, 34, 0.38);
   }
 }
 
@@ -239,127 +123,64 @@ const OVERLAY_STYLES = `
   bottom: 0;
   z-index: 40;
   pointer-events: none;
-  padding: 40px 20px 20px;
+  padding: 150px 28px 30px;
   display: flex;
   justify-content: center;
   background: linear-gradient(
     to top,
-    rgba(9, 8, 12, 0.88) 0%,
-    rgba(9, 8, 12, 0.52) 56%,
-    rgba(9, 8, 12, 0) 100%
+    rgba(10, 8, 12, 0.88) 0%,
+    rgba(10, 8, 12, 0.58) 65%,
+    transparent 100%
   );
   font-family: var(--font-sans, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .bside-dialogue-shell {
   width: 100%;
-  max-width: 900px;
+  max-width: 940px;
   pointer-events: auto;
   position: relative;
 }
 
-.bside-torn-band {
-  position: relative;
-  border-radius: 10px 14px 9px 12px / 12px 8px 14px 9px;
-  background:
-    radial-gradient(circle at 14% 18%, rgba(255, 240, 218, 0.06) 0%, transparent 48%),
-    radial-gradient(circle at 86% 82%, rgba(87, 168, 181, 0.06) 0%, transparent 45%),
-    linear-gradient(158deg, rgba(24, 21, 27, 0.95) 0%, rgba(15, 14, 19, 0.97) 58%, rgba(25, 21, 25, 0.95) 100%);
-  border: 1.5px solid rgba(236, 224, 204, 0.22);
-  box-shadow:
-    0 20px 48px rgba(0, 0, 0, 0.68),
-    inset 0 0 36px var(--bside-speaker-wash, rgba(183, 175, 163, 0.11)),
-    inset 0 1px 0 rgba(255, 244, 226, 0.1),
-    inset 0 -14px 28px rgba(0, 0, 0, 0.35);
-  padding: 26px 26px 18px;
-  color: #f4eee3;
-  transition: border-color 180ms ease;
-}
-
-.bside-torn-band--clickable {
+.bside-dialogue-shell--clickable {
   cursor: pointer;
-}
-
-.bside-torn-band--clickable:hover {
-  border-color: rgba(236, 224, 204, 0.36);
-}
-
-.bside-torn-band--epilogue {
-  border-color: rgba(232, 179, 101, 0.44);
-  box-shadow:
-    0 20px 52px rgba(0, 0, 0, 0.72),
-    0 0 36px rgba(232, 179, 101, 0.14),
-    inset 0 0 36px var(--bside-speaker-wash, rgba(232, 179, 101, 0.17)),
-    inset 0 1px 0 rgba(255, 232, 188, 0.16);
-}
-
-.bside-torn-edge-top {
-  position: absolute;
-  top: -7px;
-  left: 16px;
-  right: 16px;
-  height: 8px;
-  pointer-events: none;
-  opacity: 0.78;
-}
-
-.bside-tape-strip {
-  position: absolute;
-  top: -10px;
-  right: 30px;
-  width: 68px;
-  height: 18px;
-  background: linear-gradient(180deg, rgba(232, 216, 176, 0.28), rgba(210, 190, 146, 0.18));
-  border-left: 1px dashed rgba(255, 244, 218, 0.26);
-  border-right: 1px dashed rgba(255, 244, 218, 0.26);
-  transform: rotate(3.2deg);
-  pointer-events: none;
-  backdrop-filter: blur(2px);
-}
-
-.bside-header-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
 }
 
 .bside-dialogue-top-layout {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: flex-end;
+  gap: 24px;
 }
 
-.bside-dialogue-main-col {
-  flex: 1;
-  min-width: 0;
-}
+/* ---------- Left-pinned taped Polaroid painted portrait ---------- */
 
 .bside-dialogue-portrait {
   position: relative;
   flex-shrink: 0;
-  width: 84px;
-  margin-top: -40px;
-  padding: 5px 5px 13px;
-  background: linear-gradient(165deg, #f8f1e2 0%, #eadbc0 100%);
-  border: 1.5px solid rgba(255, 246, 228, 0.72);
-  border-radius: 4px 7px 5px 6px / 6px 4px 7px 5px;
-  transform: rotate(-2.4deg);
-  transition: box-shadow 220ms ease, border-color 220ms ease, transform 220ms ease;
+  width: 96px;
+  padding: 6px 6px 24px;
+  background: linear-gradient(168deg, #f6efe0 0%, #e6d7bb 100%);
+  border-radius: 3px;
+  transform: rotate(-2deg);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bside-dialogue-portrait:hover {
+  transform: rotate(-1deg) translateY(-3px);
 }
 
 .bside-dialogue-portrait-tape {
   position: absolute;
-  top: -7px;
+  top: -9px;
   left: 50%;
-  width: 34px;
-  height: 12px;
-  transform: translateX(-50%) rotate(3deg);
-  background: linear-gradient(180deg, rgba(232, 216, 176, 0.85), rgba(210, 190, 146, 0.68));
-  border-left: 1px dashed rgba(60, 48, 34, 0.35);
-  border-right: 1px dashed rgba(60, 48, 34, 0.35);
+  width: 40px;
+  height: 15px;
+  transform: translateX(-50%) rotate(2.6deg);
+  background: linear-gradient(180deg, rgba(236, 222, 190, 0.92), rgba(214, 196, 156, 0.7));
+  border-left: 1px dashed rgba(60, 48, 34, 0.3);
+  border-right: 1px dashed rgba(60, 48, 34, 0.3);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.16);
   pointer-events: none;
 }
 
@@ -368,7 +189,7 @@ const OVERLAY_STYLES = `
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: 2px;
-  border: 1px solid rgba(30, 24, 27, 0.45);
+  border: 1px solid rgba(28, 22, 26, 0.4);
   background: #1d171c;
 }
 
@@ -387,281 +208,257 @@ const OVERLAY_STYLES = `
   align-items: center;
   justify-content: center;
   font-family: var(--font-marker, 'Permanent Marker', cursive);
-  font-size: 1.75rem;
+  font-size: 2rem;
+  color: #f6efe2;
 }
 
-.bside-speaker-cluster {
+/* ---------- Speaker name & subtitle dialogue ---------- */
+
+.bside-dialogue-main-col {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 8px;
+}
+
+.bside-speaker-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: -36px;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 8px;
 }
 
-.bside-speaker-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 16px 6px;
-  border-radius: 5px 11px 6px 9px / 9px 5px 10px 6px;
-  font-family: var(--font-marker, 'Permanent Marker', 'Caveat', cursive);
-  font-size: 1.08rem;
-  letter-spacing: 0.03em;
-  line-height: 1.2;
-  box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 246, 232, 0.26);
+.bside-speaker-name {
+  position: relative;
+  padding-bottom: 4px;
+  font-family: var(--font-marker, 'Permanent Marker', cursive);
+  font-size: 1.32rem;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #f6f0e3;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
-.bside-mood-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  backdrop-filter: blur(4px);
+.bside-speaker-name::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--bside-accent, #d87066);
+  opacity: 0.85;
+  transform: rotate(-0.4deg);
+  box-shadow: 0 0 10px var(--bside-accent, #d87066);
 }
 
-.bside-epilogue-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: 999px;
+.bside-epilogue-mark {
   font-family: var(--font-typewriter, 'Special Elite', monospace);
-  font-size: 0.7rem;
-  letter-spacing: 0.09em;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #f6cf8a;
-  background: rgba(124, 84, 24, 0.42);
-  border: 1px solid rgba(232, 179, 101, 0.44);
-}
-
-.bside-rewind-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(105, 214, 226, 0.42);
-  background: linear-gradient(135deg, rgba(24, 58, 68, 0.72), rgba(36, 30, 48, 0.8));
-  color: #b7f1f7;
-  font-size: 0.77rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  cursor: pointer;
-  user-select: none;
-  touch-action: none;
-  transition: transform 120ms ease, border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
-}
-
-.bside-rewind-pill:hover {
-  border-color: rgba(138, 234, 245, 0.75);
-  box-shadow: 0 0 16px rgba(87, 198, 214, 0.28);
-  transform: translateY(-1px);
-}
-
-.bside-rewind-pill--holding {
-  transform: scale(0.97);
-  border-color: #f2c16b;
-  color: #fff3d4;
-  background: linear-gradient(135deg, rgba(44, 114, 128, 0.88), rgba(145, 92, 32, 0.84));
-  box-shadow:
-    0 0 22px rgba(96, 224, 236, 0.42),
-    0 0 12px rgba(242, 193, 107, 0.35);
+  color: #f0c98a;
+  opacity: 0.9;
 }
 
 .bside-dialogue-text-wrap {
-  animation: bsideDialogueFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: bsideDialogueFadeIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bside-dialogue-text {
   margin: 0;
-  font-size: clamp(1rem, 1.35vw, 1.13rem);
-  line-height: 1.62;
-  color: #f4eee3;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
-  letter-spacing: 0.008em;
+  font-size: clamp(1.06rem, 1.6vw, 1.32rem);
+  line-height: 1.5;
+  font-weight: 500;
+  color: #fbf7ee;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  letter-spacing: 0.006em;
+  max-width: 60ch;
 }
 
 .bside-dialogue-text--narrator {
   font-style: italic;
-  color: #e4ddd0;
+  color: #e9e2d4;
 }
 
-.bside-choices-grid {
-  margin-top: 16px;
+/* ---------- Inline rewind prompt ---------- */
+
+.bside-rewind-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  font-family: var(--font-typewriter, 'Special Elite', monospace);
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  color: #9fe8f0;
+  opacity: 0.68;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  text-shadow: 0 0 12px rgba(87, 198, 214, 0.4);
+  transition: opacity 160ms ease, color 160ms ease, transform 120ms ease;
+}
+
+.bside-rewind-prompt:hover,
+.bside-rewind-prompt:focus-visible {
+  outline: none;
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+.bside-rewind-prompt--holding {
+  color: #ffe6ad;
+  opacity: 1;
+  text-shadow: 0 0 16px rgba(96, 224, 236, 0.6), 0 0 10px rgba(242, 193, 107, 0.5);
+  transform: scale(0.98);
+}
+
+/* ---------- Spatial Life-is-Strange choice cluster ---------- */
+
+.bside-choices-cluster {
+  margin-top: 26px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
+  column-gap: 44px;
+  row-gap: 26px;
 }
 
-.bside-choices-grid--single-col {
+.bside-choices-cluster--single-col {
   grid-template-columns: minmax(0, 1fr);
 }
 
 .bside-choice-btn {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  display: block;
   width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
   text-align: left;
-  padding: 11px 14px;
-  background: linear-gradient(145deg, rgba(38, 34, 42, 0.9), rgba(24, 22, 29, 0.94));
-  border: 1.5px solid rgba(232, 220, 200, 0.24);
-  color: #f5efe4;
+  font-family: inherit;
+  color: #f5efe3;
   cursor: pointer;
-  transition:
-    transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 150ms ease,
-    background 150ms ease,
-    box-shadow 150ms ease;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bside-choice-btn:hover,
 .bside-choice-btn:focus-visible {
   outline: none;
-  transform: translateY(-2px) rotate(-0.35deg);
-  border-color: rgba(244, 232, 212, 0.64);
-  background: linear-gradient(145deg, rgba(52, 46, 56, 0.96), rgba(32, 29, 38, 0.98));
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.5);
+  transform: translateY(-2px);
 }
 
-.bside-choice-btn:active {
-  transform: translateY(0) scale(0.99);
-}
-
-.bside-choice-btn--insight {
-  border-color: rgba(94, 218, 228, 0.58);
-  background: linear-gradient(
-    140deg,
-    rgba(24, 56, 66, 0.9) 0%,
-    rgba(30, 32, 44, 0.95) 62%,
-    rgba(66, 48, 24, 0.88) 100%
-  );
-  animation: bsideInsightShimmer 2.8s ease-in-out infinite;
-}
-
-.bside-choice-btn--insight:hover,
-.bside-choice-btn--insight:focus-visible {
-  border-color: rgba(154, 242, 248, 0.9);
-  background: linear-gradient(
-    140deg,
-    rgba(31, 74, 86, 0.96) 0%,
-    rgba(38, 38, 52, 0.98) 58%,
-    rgba(88, 63, 28, 0.92) 100%
-  );
-}
-
-.bside-choice-btn--major {
-  border-color: rgba(242, 162, 74, 0.62);
-  background: linear-gradient(
-    145deg,
-    rgba(62, 34, 26, 0.92) 0%,
-    rgba(28, 21, 26, 0.96) 100%
-  );
-  animation: bsideMajorPulse 2.6s ease-in-out infinite;
-}
-
-.bside-choice-btn--major:hover,
-.bside-choice-btn--major:focus-visible {
-  border-color: rgba(252, 198, 114, 0.92);
-  background: linear-gradient(
-    145deg,
-    rgba(82, 42, 30, 0.96) 0%,
-    rgba(36, 25, 30, 0.98) 100%
-  );
-}
-
-.bside-choice-main {
+.bside-choice-line {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   gap: 10px;
-  width: 100%;
 }
 
-.bside-keycap {
+.bside-choice-tag {
   flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 1px;
-  padding: 2px 7px;
-  border-radius: 5px;
   font-family: var(--font-typewriter, 'Special Elite', monospace);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #e8decb;
-  background: rgba(14, 13, 18, 0.72);
-  border: 1px solid rgba(235, 224, 206, 0.3);
+  letter-spacing: 0.02em;
+  color: #b4ac9d;
 }
 
 .bside-choice-label {
-  font-size: 0.96rem;
-  line-height: 1.42;
+  font-size: 1.02rem;
+  line-height: 1.38;
   font-weight: 500;
-  color: #f7f1e7;
+  color: #f7f1e6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 
-.bside-choice-tags {
+/* Hand-drawn white chalk underline arc, revealed on hover */
+.bside-choice-arc {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-top: 5px;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.bside-choice-arc path {
+  stroke: rgba(248, 244, 232, 0.85);
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 160;
+  stroke-dashoffset: 160;
+  transition: stroke-dashoffset 440ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bside-choice-btn:hover .bside-choice-arc,
+.bside-choice-btn:focus-visible .bside-choice-arc {
+  opacity: 1;
+}
+
+.bside-choice-btn:hover .bside-choice-arc path,
+.bside-choice-btn:focus-visible .bside-choice-arc path {
+  stroke-dashoffset: 0;
+}
+
+.bside-choice-indicators {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  padding-left: 34px;
+  gap: 12px;
+  margin-top: 9px;
 }
 
-.bside-tag-insight {
+.bside-choice-insight {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 0.69rem;
+  font-family: var(--font-typewriter, 'Special Elite', monospace);
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #d8fbff;
-  background: linear-gradient(90deg, rgba(44, 152, 168, 0.68), rgba(188, 128, 44, 0.68));
-  border: 1px solid rgba(132, 238, 246, 0.65);
-  box-shadow: 0 0 12px rgba(87, 208, 222, 0.3);
+  color: #c6f7fb;
+  animation: bsideInsightGlow 2.6s ease-in-out infinite;
 }
 
-.bside-tag-major {
+.bside-choice-major {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 0.69rem;
+  font-family: var(--font-typewriter, 'Special Elite', monospace);
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #ffe2b3;
-  background: rgba(172, 68, 34, 0.52);
-  border: 1px solid rgba(246, 174, 88, 0.65);
+  color: #ffc9a8;
 }
 
-.bside-consequence-hint {
-  margin: 0;
-  padding-left: 34px;
+/* Warm crimson halo washes over the whole major choice */
+.bside-choice-btn--major {
+  animation: bsideMajorHalo 2.8s ease-in-out infinite;
+}
+
+.bside-choice-btn--major .bside-choice-label {
+  color: #ffe7d2;
+}
+
+.bside-choice-hint {
+  margin: 8px 0 0;
   font-family: var(--font-hand, 'Caveat', cursive);
-  font-size: 1.02rem;
-  line-height: 1.25;
-  color: #d7ccb8;
+  font-size: 1.04rem;
+  line-height: 1.2;
+  color: #cbc1ad;
 }
+
+/* ---------- Continue prompt ---------- */
 
 .bside-footer-row {
-  margin-top: 14px;
+  margin-top: 20px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -671,23 +468,23 @@ const OVERLAY_STYLES = `
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
-  border-radius: 8px 12px 9px 11px;
-  background: rgba(244, 234, 216, 0.08);
-  border: 1px solid rgba(244, 234, 216, 0.28);
-  color: #f3e8d6;
+  padding: 4px 2px;
+  background: none;
+  border: none;
+  color: #ddd3c2;
   font-family: var(--font-typewriter, 'Special Elite', monospace);
   font-size: 0.82rem;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  opacity: 0.82;
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+  transition: opacity 140ms ease, color 140ms ease, transform 120ms ease;
 }
 
 .bside-continue-btn:hover,
 .bside-continue-btn:focus-visible {
   outline: none;
-  background: rgba(244, 234, 216, 0.16);
-  border-color: rgba(244, 234, 216, 0.56);
+  opacity: 1;
+  color: #f5ede0;
   transform: translateY(-1px);
 }
 
@@ -697,25 +494,26 @@ const OVERLAY_STYLES = `
 
 @media (max-width: 680px) {
   .bside-dialogue-root {
-    padding: 28px 12px 12px;
-  }
-
-  .bside-torn-band {
-    padding: 24px 16px 14px;
+    padding: 120px 16px 20px;
   }
 
   .bside-dialogue-top-layout {
-    gap: 11px;
+    gap: 16px;
   }
 
   .bside-dialogue-portrait {
-    width: 66px;
-    margin-top: -32px;
-    padding: 4px 4px 10px;
+    width: 74px;
+    padding: 4px 4px 16px;
   }
 
-  .bside-choices-grid {
+  .bside-speaker-name {
+    font-size: 1.18rem;
+  }
+
+  .bside-choices-cluster {
     grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+    row-gap: 20px;
   }
 }
 `;
@@ -743,11 +541,9 @@ export function DialogueOverlay({
   );
 
   const speakerDisplayName = node.speakerLabel ?? speakerTheme.name;
-  const moodMeta =
-    node.mood && node.mood !== 'neutral' ? MOOD_META[node.mood] : null;
+  const moodAccent = MOOD_ACCENT[node.mood ?? 'neutral'];
   const hasOptions = availableOptions.length > 0;
-  const useSingleColumn =
-    availableOptions.length === 1 || availableOptions.length === 3;
+  const useSingleColumn = availableOptions.length === 1;
 
   const endRewindHold = useCallback(() => {
     if (!holdingRef.current) {
@@ -787,7 +583,7 @@ export function DialogueOverlay({
     };
   }, [endRewindHold, onHoldRewindEnd]);
 
-  const handleBandClick = useCallback(() => {
+  const handleShellClick = useCallback(() => {
     if (!hasOptions) {
       onAdvance();
     }
@@ -806,6 +602,7 @@ export function DialogueOverlay({
       if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault();
         event.stopPropagation();
+        event.nativeEvent.stopImmediatePropagation();
         startRewindHold();
       }
     },
@@ -817,16 +614,15 @@ export function DialogueOverlay({
       if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault();
         event.stopPropagation();
+        event.nativeEvent.stopImmediatePropagation();
         endRewindHold();
       }
     },
     [endRewindHold],
   );
 
-  const MoodIcon = moodMeta?.Icon;
   const showPortrait = node.speaker !== 'narrator';
   const portraitSrc = showPortrait ? `./art/portrait_${node.speaker}.jpg` : null;
-  const portraitGlowColor = moodMeta?.color ?? speakerTheme.accent;
 
   return (
     <div
@@ -836,225 +632,179 @@ export function DialogueOverlay({
     >
       <style>{OVERLAY_STYLES}</style>
 
-      <div className="bside-dialogue-shell">
-        <div
-          className={`bside-torn-band torn-paper-band charcoal-wash${
-            !hasOptions ? ' bside-torn-band--clickable' : ''
-          }${node.isEpilogue ? ' bside-torn-band--epilogue' : ''}`}
-          style={
-            {
-              '--bside-speaker-wash': speakerTheme.washTint,
-            } as React.CSSProperties
-          }
-          onClick={handleBandClick}
-        >
-          <svg
-            className="bside-torn-edge-top"
-            viewBox="0 0 800 10"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M0,7 L34,3 L72,8 L118,2 L166,7 L215,3 L264,8 L315,2 L362,6 L414,2 L468,7 L518,3 L572,8 L624,2 L678,7 L734,3 L800,6"
-              fill="none"
-              stroke={speakerTheme.accent}
-              strokeOpacity="0.48"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-          </svg>
-
-          <div className="bside-tape-strip" aria-hidden="true" />
-
-          <div className="bside-dialogue-top-layout">
-            {showPortrait && portraitSrc && (
-              <div
-                className="bside-dialogue-portrait dialogue-portrait-polaroid"
-                style={{
-                  borderColor: portraitGlowColor,
-                  boxShadow: `0 10px 24px rgba(0, 0, 0, 0.58), 0 0 18px ${portraitGlowColor}55, inset 0 0 0 1px ${portraitGlowColor}44`,
-                }}
-              >
-                <span className="bside-dialogue-portrait-tape" aria-hidden="true" />
-                <div className="bside-dialogue-portrait-frame">
-                  {!portraitLoadFailed ? (
-                    <img
-                      src={portraitSrc}
-                      alt={`${speakerDisplayName} portrait`}
-                      className="bside-dialogue-portrait-img"
-                      onError={() => setPortraitLoadFailed(true)}
-                    />
-                  ) : (
-                    <div
-                      className="bside-dialogue-portrait-fallback"
-                      style={{
-                        background: speakerTheme.badgeBg,
-                        color: speakerTheme.badgeText,
-                      }}
-                      aria-hidden="true"
-                    >
-                      {speakerDisplayName.charAt(0)}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="bside-dialogue-main-col">
-              <div className="bside-header-row">
-                <div className="bside-speaker-cluster">
+      <div
+        className={`bside-dialogue-shell${
+          !hasOptions ? ' bside-dialogue-shell--clickable' : ''
+        }`}
+        onClick={handleShellClick}
+      >
+        <div className="bside-dialogue-top-layout">
+          {showPortrait && portraitSrc && (
+            <div className="bside-dialogue-portrait dialogue-portrait-polaroid">
+              <span className="bside-dialogue-portrait-tape" aria-hidden="true" />
+              <div className="bside-dialogue-portrait-frame">
+                {!portraitLoadFailed ? (
+                  <img
+                    src={portraitSrc}
+                    alt={`${speakerDisplayName} portrait`}
+                    className="bside-dialogue-portrait-img"
+                    onError={() => setPortraitLoadFailed(true)}
+                  />
+                ) : (
                   <div
-                    className="bside-speaker-badge hand-lettered"
-                    style={{
-                      background: speakerTheme.badgeBg,
-                      color: speakerTheme.badgeText,
-                      borderBottom: `2.5px solid ${speakerTheme.accent}`,
-                      transform: `rotate(${speakerTheme.tiltDeg})`,
-                    }}
+                    className="bside-dialogue-portrait-fallback"
+                    style={{ background: speakerTheme.accent }}
+                    aria-hidden="true"
                   >
-                    <span>{speakerDisplayName}</span>
+                    {speakerDisplayName.charAt(0)}
                   </div>
-
-                  {moodMeta && MoodIcon && (
-                    <span
-                      className="bside-mood-tag"
-                      style={{
-                        color: moodMeta.color,
-                        background: moodMeta.bg,
-                        border: `1px solid ${moodMeta.border}`,
-                      }}
-                    >
-                      <MoodIcon size={12} strokeWidth={2.2} aria-hidden />
-                      <span>{moodMeta.label}</span>
-                    </span>
-                  )}
-
-                  {node.isEpilogue && (
-                    <span className="bside-epilogue-tag">
-                      <Bookmark size={11} strokeWidth={2.2} aria-hidden />
-                      <span>Epilogue</span>
-                    </span>
-                  )}
-                </div>
-
-                {canRewind && (
-                  <button
-                    type="button"
-                    className={`bside-rewind-pill${
-                      holdingRewind ? ' bside-rewind-pill--holding' : ''
-                    }`}
-                    onClick={(event) => event.stopPropagation()}
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      startRewindHold();
-                    }}
-                    onPointerUp={(event) => {
-                      event.stopPropagation();
-                      endRewindHold();
-                    }}
-                    onPointerLeave={endRewindHold}
-                    onPointerCancel={endRewindHold}
-                    onKeyDown={handleRewindKeyDown}
-                    onKeyUp={handleRewindKeyUp}
-                    aria-pressed={holdingRewind}
-                    title="Hold R (or hold this pill) to rewind time"
-                  >
-                    <Rewind size={13} strokeWidth={2.4} aria-hidden />
-                    <span>↺ Hold [R] to Rewind</span>
-                  </button>
                 )}
               </div>
-
-              <div key={node.id} className="bside-dialogue-text-wrap">
-                <p
-                  className={`bside-dialogue-text${
-                    node.speaker === 'narrator' ? ' bside-dialogue-text--narrator' : ''
-                  }`}
-                >
-                  {node.text}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {hasOptions ? (
-            <div
-              className={`bside-choices-grid${
-                useSingleColumn ? ' bside-choices-grid--single-col' : ''
-              }`}
-              role="group"
-              aria-label="Dialogue choices"
-            >
-              {availableOptions.map((opt, index) => {
-                const shape = CHOICE_SHAPES[index % CHOICE_SHAPES.length];
-                const buttonClasses = ['bside-choice-btn'];
-                if (opt.isRewindInsight) {
-                  buttonClasses.push('bside-choice-btn--insight');
-                }
-                if (opt.isMajorChoice) {
-                  buttonClasses.push('bside-choice-btn--major');
-                }
-
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={buttonClasses.join(' ')}
-                    style={{ borderRadius: shape }}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onChooseOption(opt.id);
-                    }}
-                  >
-                    <div className="bside-choice-main">
-                      <span className="bside-keycap">[{index + 1}]</span>
-                      <span className="bside-choice-label">{opt.text}</span>
-                    </div>
-
-                    {(opt.isRewindInsight || opt.isMajorChoice) && (
-                      <div className="bside-choice-tags">
-                        {opt.isRewindInsight && (
-                          <span className="bside-tag-insight">
-                            <Sparkles size={11} strokeWidth={2.4} aria-hidden />
-                            <span>↺ REWIND INSIGHT</span>
-                          </span>
-                        )}
-                        {opt.isMajorChoice && (
-                          <span className="bside-tag-major">
-                            <AlertTriangle size={11} strokeWidth={2.4} aria-hidden />
-                            <span>Major Choice</span>
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {opt.consequenceHint && (
-                      <p className="bside-consequence-hint">
-                        {opt.consequenceHint}
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="bside-footer-row">
-              <button
-                type="button"
-                className="bside-continue-btn"
-                onClick={handleContinueClick}
-              >
-                <span>[SPACE / CLICK] Continue</span>
-                <ChevronRight
-                  size={15}
-                  strokeWidth={2.4}
-                  className="bside-continue-chevron"
-                  aria-hidden
-                />
-              </button>
             </div>
           )}
+
+          <div className="bside-dialogue-main-col">
+            <div className="bside-speaker-row">
+              <span
+                className="bside-speaker-name"
+                style={{ '--bside-accent': moodAccent } as React.CSSProperties}
+              >
+                {speakerDisplayName}
+              </span>
+
+              {node.isEpilogue && (
+                <span className="bside-epilogue-mark">Epilogue</span>
+              )}
+
+              {canRewind && (
+                <button
+                  type="button"
+                  className={`bside-rewind-prompt${
+                    holdingRewind ? ' bside-rewind-prompt--holding' : ''
+                  }`}
+                  onClick={(event) => event.stopPropagation()}
+                  onPointerDown={(event) => {
+                    event.stopPropagation();
+                    startRewindHold();
+                  }}
+                  onPointerUp={(event) => {
+                    event.stopPropagation();
+                    endRewindHold();
+                  }}
+                  onPointerLeave={endRewindHold}
+                  onPointerCancel={endRewindHold}
+                  onKeyDown={handleRewindKeyDown}
+                  onKeyUp={handleRewindKeyUp}
+                  aria-pressed={holdingRewind}
+                  title="Hold R (or hold this prompt) to rewind time"
+                >
+                  <Rewind size={13} strokeWidth={2.4} aria-hidden />
+                  <span>↺ Hold [R] to Rewind</span>
+                </button>
+              )}
+            </div>
+
+            <div key={node.id} className="bside-dialogue-text-wrap">
+              <p
+                className={`bside-dialogue-text${
+                  node.speaker === 'narrator' ? ' bside-dialogue-text--narrator' : ''
+                }`}
+              >
+                {node.text}
+              </p>
+            </div>
+          </div>
         </div>
+
+        {hasOptions ? (
+          <div
+            className={`bside-choices-cluster${
+              useSingleColumn ? ' bside-choices-cluster--single-col' : ''
+            }`}
+            role="group"
+            aria-label="Dialogue choices"
+          >
+            {availableOptions.map((opt, index) => {
+              const pose = CHOICE_POSES[index % CHOICE_POSES.length];
+              const spansFullWidth =
+                availableOptions.length === 3 && index === availableOptions.length - 1;
+              const buttonClasses = ['bside-choice-btn'];
+              if (opt.isRewindInsight) {
+                buttonClasses.push('bside-choice-btn--insight');
+              }
+              if (opt.isMajorChoice) {
+                buttonClasses.push('bside-choice-btn--major');
+              }
+
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={buttonClasses.join(' ')}
+                  style={{
+                    ...pose,
+                    ...(spansFullWidth ? { gridColumn: '1 / -1' } : {}),
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onChooseOption(opt.id);
+                  }}
+                >
+                  <span className="bside-choice-line">
+                    <span className="bside-choice-tag">[{index + 1}]</span>
+                    <span className="bside-choice-label">{opt.text}</span>
+                  </span>
+
+                  <svg
+                    className="bside-choice-arc"
+                    viewBox="0 0 100 12"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <path d="M1,9 C 18,3 34,11 50,6 C 66,1 82,10 99,4" />
+                  </svg>
+
+                  {(opt.isRewindInsight || opt.isMajorChoice) && (
+                    <span className="bside-choice-indicators">
+                      {opt.isRewindInsight && (
+                        <span className="bside-choice-insight">
+                          <Rewind size={12} strokeWidth={2.4} aria-hidden />
+                          <span>↺ Rewind Insight</span>
+                        </span>
+                      )}
+                      {opt.isMajorChoice && (
+                        <span className="bside-choice-major">
+                          <AlertTriangle size={12} strokeWidth={2.4} aria-hidden />
+                          <span>Major Choice</span>
+                        </span>
+                      )}
+                    </span>
+                  )}
+
+                  {opt.consequenceHint && (
+                    <span className="bside-choice-hint">{opt.consequenceHint}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="bside-footer-row">
+            <button
+              type="button"
+              className="bside-continue-btn"
+              onClick={handleContinueClick}
+            >
+              <span>[SPACE / CLICK] Continue</span>
+              <ChevronRight
+                size={15}
+                strokeWidth={2.4}
+                className="bside-continue-chevron"
+                aria-hidden
+              />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -31,11 +31,20 @@ import type { ActId, SketchArtwork, StoryState, TrackId } from '../types';
 
 export type SketchbookTab = 'sketches' | 'journal' | 'people' | 'vinyls' | 'choices';
 
+export interface CapturedSketch {
+  id: string;
+  act: ActId;
+  label: string;
+  dataUrl: string;
+  capturedAt: string;
+}
+
 export interface SketchbookModalProps {
   storyState: StoryState;
   currentTrack: TrackId | null;
   initialTab?: SketchbookTab;
   jukeboxUnlockAll?: boolean;
+  capturedSketches?: CapturedSketch[];
   onPlayTrack: (trackId: TrackId) => void;
   onClose: () => void;
 }
@@ -106,7 +115,7 @@ const SKETCHBOOK_STYLES = `
     height: min(86vh, 780px);
     display: flex;
     flex-direction: column;
-    background-color: var(--paper-warm, #f4ebd9);
+    background-color: var(--paper-warm, #f4ead5);
     background-image:
       radial-gradient(circle at 18% 20%, rgba(168, 50, 56, 0.045) 0%, transparent 45%),
       radial-gradient(circle at 85% 82%, rgba(217, 138, 43, 0.06) 0%, transparent 42%),
@@ -210,7 +219,7 @@ const SKETCHBOOK_STYLES = `
     transform: translateY(-2px);
   }
   .sketchbook-tab-btn.is-active {
-    background: var(--paper-warm, #f4ebd9);
+    background: var(--paper-warm, #f4ead5);
     color: #161113;
     font-weight: 700;
     transform: translateY(2px);
@@ -407,6 +416,56 @@ const SKETCHBOOK_STYLES = `
       padding-right: 12px;
     }
   }
+  .sketchbook-field-sketches {
+    margin-bottom: 20px;
+    padding: 14px 16px 12px;
+    background: linear-gradient(160deg, #f7efe0 0%, #efe2c8 100%);
+    border: 1.5px solid #2b2225;
+    border-radius: 6px;
+    box-shadow: 4px 5px 0 rgba(35, 27, 30, 0.14);
+  }
+  .sketchbook-field-sketches-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .sketchbook-field-sketches-strip {
+    display: flex;
+    gap: 14px;
+    overflow-x: auto;
+    padding: 4px 2px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(43, 34, 37, 0.35) transparent;
+  }
+  .sketchbook-field-sketch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 168px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: #fcf7ec;
+    border: 1.5px solid #2b2225;
+    padding: 9px 9px 12px;
+    box-shadow: 3px 4px 0 rgba(30, 24, 27, 0.18);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .sketchbook-field-sketch:nth-child(odd) {
+    transform: rotate(-1deg);
+  }
+  .sketchbook-field-sketch:nth-child(even) {
+    transform: rotate(1deg);
+  }
+  .sketchbook-field-sketch:hover,
+  .sketchbook-field-sketch:focus-visible {
+    transform: translateY(-3px) rotate(0deg);
+    box-shadow: 5px 7px 0 rgba(168, 50, 56, 0.24);
+    outline: none;
+  }
 `;
 
 export const SketchbookModal: React.FC<SketchbookModalProps> = ({
@@ -414,6 +473,7 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
   currentTrack,
   initialTab = 'sketches',
   jukeboxUnlockAll = false,
+  capturedSketches,
   onPlayTrack,
   onClose,
 }) => {
@@ -421,6 +481,7 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
   const [actFilter, setActFilter] = useState<'all' | ActId>('all');
   const [zoomedSketch, setZoomedSketch] = useState<SketchArtwork | null>(null);
   const [zoomedMural, setZoomedMural] = useState(false);
+  const [zoomedCapturedSketch, setZoomedCapturedSketch] = useState<CapturedSketch | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const markImageFailed = (key: string) => {
@@ -473,6 +534,10 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (zoomedCapturedSketch) {
+          setZoomedCapturedSketch(null);
+          return;
+        }
         if (zoomedMural) {
           setZoomedMural(false);
           return;
@@ -483,6 +548,18 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
         }
         onClose();
         return;
+      }
+
+      if (zoomedCapturedSketch && capturedSketches && capturedSketches.length > 1) {
+        const idx = capturedSketches.findIndex((s) => s.id === zoomedCapturedSketch.id);
+        if (idx === -1) return;
+        if (event.key === 'ArrowRight') {
+          setZoomedCapturedSketch(capturedSketches[(idx + 1) % capturedSketches.length]);
+        } else if (event.key === 'ArrowLeft') {
+          setZoomedCapturedSketch(
+            capturedSketches[(idx - 1 + capturedSketches.length) % capturedSketches.length],
+          );
+        }
       }
 
       if (zoomedSketch && unlockedSketchesOrdered.length > 1) {
@@ -503,7 +580,7 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, unlockedSketchesOrdered, zoomedMural, zoomedSketch]);
+  }, [capturedSketches, onClose, unlockedSketchesOrdered, zoomedCapturedSketch, zoomedMural, zoomedSketch]);
 
   const handleSelectTab = (tab: SketchbookTab) => {
     setActiveTab(tab);
@@ -523,6 +600,16 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
       (currentIndex + direction + unlockedSketchesOrdered.length) %
       unlockedSketchesOrdered.length;
     setZoomedSketch(unlockedSketchesOrdered[nextIndex]);
+    audioEngine.playSfx('page_turn');
+  };
+
+  const handleNavigateCapturedZoom = (direction: -1 | 1) => {
+    if (!zoomedCapturedSketch || !capturedSketches || capturedSketches.length === 0) return;
+    const currentIndex = capturedSketches.findIndex((s) => s.id === zoomedCapturedSketch.id);
+    if (currentIndex === -1) return;
+    const nextIndex =
+      (currentIndex + direction + capturedSketches.length) % capturedSketches.length;
+    setZoomedCapturedSketch(capturedSketches[nextIndex]);
     audioEngine.playSfx('page_turn');
   };
 
@@ -716,6 +803,170 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
             {/* ============================================================== */}
             {activeTab === 'sketches' && (
               <section aria-label="Charcoal Sketches">
+                {/* Field Sketches (Captured Live) — fresh charcoal taped above the catalog */}
+                {capturedSketches && capturedSketches.length > 0 && (
+                  <div className="sketchbook-field-sketches">
+                    <div className="sketchbook-field-sketches-header">
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '9px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            background: '#a83238',
+                            color: '#f4ead5',
+                            fontFamily: "'Special Elite', monospace",
+                            fontSize: '10px',
+                            letterSpacing: '0.07em',
+                          }}
+                        >
+                          <Sparkles size={11} />
+                          CAPTURED LIVE
+                        </span>
+                        <h3
+                          style={{
+                            margin: 0,
+                            fontFamily: "'Permanent Marker', cursive, sans-serif",
+                            fontSize: '17px',
+                            color: '#1b1517',
+                          }}
+                        >
+                          Field Sketches
+                        </h3>
+                      </div>
+                      <span
+                        style={{
+                          fontFamily: "'Special Elite', monospace",
+                          fontSize: '11px',
+                          color: '#6b5b53',
+                        }}
+                      >
+                        {capturedSketches.length}{' '}
+                        {capturedSketches.length === 1 ? 'page' : 'pages'} snapped in the field —
+                        click to zoom
+                      </span>
+                    </div>
+
+                    <div className="sketchbook-field-sketches-strip">
+                      {capturedSketches.map((sketch) => (
+                        <article
+                          key={sketch.id}
+                          className="sketchbook-field-sketch"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Inspect captured field sketch: ${sketch.label}`}
+                          onClick={() => {
+                            setZoomedCapturedSketch(sketch);
+                            audioEngine.playSfx('ink_click');
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              setZoomedCapturedSketch(sketch);
+                              audioEngine.playSfx('ink_click');
+                            }
+                          }}
+                        >
+                          <div
+                            style={{
+                              position: 'relative',
+                              width: '100%',
+                              aspectRatio: '4 / 3',
+                              border: '1px solid rgba(35, 27, 30, 0.35)',
+                              background: '#f3ead8',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <img
+                              src={sketch.dataUrl}
+                              alt={`${sketch.label} field sketch`}
+                              style={{
+                                display: 'block',
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                              }}
+                            />
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: '6px',
+                                left: '6px',
+                                padding: '2px 6px',
+                                background: 'rgba(27, 21, 23, 0.85)',
+                                color: '#f4ead5',
+                                fontFamily: "'Special Elite', monospace",
+                                fontSize: '9px',
+                                borderRadius: '3px',
+                              }}
+                            >
+                              ACT {ROMAN_ACTS[sketch.act]}
+                            </span>
+                            <span
+                              style={{
+                                position: 'absolute',
+                                bottom: '6px',
+                                right: '6px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                padding: '2px 6px',
+                                background: 'rgba(244, 234, 213, 0.92)',
+                                border: '1px solid #2b2225',
+                                borderRadius: '3px',
+                                fontFamily: "'Special Elite', monospace",
+                                fontSize: '9px',
+                                color: '#1e191b',
+                              }}
+                            >
+                              <ZoomIn size={10} />
+                              Zoom
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              fontFamily: "'Caveat', cursive",
+                              fontSize: '15px',
+                              lineHeight: 1.25,
+                              color: '#2e2427',
+                            }}
+                          >
+                            {sketch.label}
+                          </div>
+
+                          <div
+                            style={{
+                              marginTop: 'auto',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              fontFamily: "'Special Elite', monospace",
+                              fontSize: '9px',
+                              letterSpacing: '0.04em',
+                              color: '#7a2f32',
+                              borderTop: '1px dashed rgba(43, 34, 37, 0.22)',
+                              paddingTop: '6px',
+                            }}
+                          >
+                            <Calendar size={11} />
+                            {sketch.capturedAt}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div
                   style={{
                     display: 'flex',
@@ -2136,7 +2387,7 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
           <div
             style={{
               width: 'min(820px, 100%)',
-              background: '#f4ebd9',
+              background: '#f4ead5',
               border: '2px solid #2b2225',
               borderRadius: '8px',
               padding: '18px 20px',
@@ -2247,7 +2498,7 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
           <div
             style={{
               width: 'min(760px, 100%)',
-              background: '#f4ebd9',
+              background: '#f4ead5',
               border: '2px solid #2b2225',
               borderRadius: '8px',
               padding: '18px 20px',
@@ -2352,6 +2603,151 @@ export const SketchbookModal: React.FC<SketchbookModalProps> = ({
                   onClick={() => handleNavigateZoom(1)}
                 >
                   <span>Next Page</span>
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Zoom Overlay for Captured Field Sketches */}
+      {zoomedCapturedSketch && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Zoomed field sketch: ${zoomedCapturedSketch.label}`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setZoomedCapturedSketch(null);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 80,
+            background: 'rgba(10, 8, 10, 0.9)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+          }}
+        >
+          <div
+            style={{
+              width: 'min(640px, 100%)',
+              background: '#f4ead5',
+              border: '2px solid #2b2225',
+              borderRadius: '8px',
+              padding: '18px 20px',
+              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.7)',
+              color: '#1e191b',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '12px',
+                marginBottom: '12px',
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontFamily: "'Special Elite', monospace",
+                    fontSize: '11px',
+                    color: '#8d2429',
+                  }}
+                >
+                  FIELD SKETCH // CAPTURED LIVE // ACT {ROMAN_ACTS[zoomedCapturedSketch.act]}
+                </div>
+                <h3
+                  style={{
+                    margin: '2px 0 0',
+                    fontFamily: "'Permanent Marker', cursive, sans-serif",
+                    fontSize: '22px',
+                  }}
+                >
+                  {zoomedCapturedSketch.label}
+                </h3>
+              </div>
+
+              <button
+                type="button"
+                className="sketchbook-close-btn"
+                onClick={() => setZoomedCapturedSketch(null)}
+                aria-label="Close zoomed field sketch"
+              >
+                <X size={15} />
+                <span>Close</span>
+              </button>
+            </div>
+
+            <div
+              style={{
+                width: '100%',
+                border: '1.5px solid #2b2225',
+                background: '#221a1e',
+                overflow: 'hidden',
+              }}
+            >
+              <img
+                src={zoomedCapturedSketch.dataUrl}
+                alt={`${zoomedCapturedSketch.label} field sketch`}
+                style={{ display: 'block', width: '100%', height: 'auto' }}
+              />
+            </div>
+
+            <div
+              style={{
+                marginTop: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontFamily: "'Special Elite', monospace",
+                fontSize: '12px',
+                color: '#5a4a44',
+              }}
+            >
+              <Calendar size={13} />
+              {zoomedCapturedSketch.capturedAt}
+            </div>
+
+            {capturedSketches && capturedSketches.length > 1 && (
+              <div
+                style={{
+                  marginTop: '12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <button
+                  type="button"
+                  className="sketchbook-close-btn"
+                  onClick={() => handleNavigateCapturedZoom(-1)}
+                >
+                  <ChevronLeft size={14} />
+                  <span>Previous</span>
+                </button>
+                <span
+                  style={{
+                    fontFamily: "'Special Elite', monospace",
+                    fontSize: '12px',
+                    color: '#5a4a44',
+                  }}
+                >
+                  {capturedSketches.findIndex((s) => s.id === zoomedCapturedSketch.id) + 1} /{' '}
+                  {capturedSketches.length}
+                </span>
+                <button
+                  type="button"
+                  className="sketchbook-close-btn"
+                  onClick={() => handleNavigateCapturedZoom(1)}
+                >
+                  <span>Next</span>
                   <ChevronRight size={14} />
                 </button>
               </div>

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { SkyPreset } from '../types';
+import { isWasmReady, createWasmParticleSim, type ParticleSim } from './WasmBridge';
 
 export type ParticlePreset =
   | 'golden_leaves'
@@ -40,6 +41,20 @@ interface RainLayer {
 
 type ActiveLayer = DriftLayer | RainLayer;
 
+type WasmLayer =
+  | {
+      kind: 'points';
+      points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+      count: number;
+    }
+  | {
+      kind: 'rain';
+      lines: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+      count: number;
+      streakLength: number;
+      prevPositions: Float32Array;
+    };
+
 interface RewindBurst {
   points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   origin: THREE.Vector3;
@@ -64,6 +79,21 @@ export function getParticlePresetForSky(skyPreset: SkyPreset): ParticlePreset {
       return 'darkroom_dust';
     case 'storm_twilight':
       return 'storm_finale';
+  }
+}
+
+function wasmModeForPreset(preset: ParticlePreset): number {
+  switch (preset) {
+    case 'golden_leaves':
+      return 0;
+    case 'club_haze':
+      return 1;
+    case 'coastal_rain':
+      return 2;
+    case 'darkroom_dust':
+      return 3;
+    case 'storm_finale':
+      return 4;
   }
 }
 
@@ -124,6 +154,11 @@ export class ParticleSystem {
   private layers: ActiveLayer[] = [];
   private rewindBursts: RewindBurst[] = [];
 
+  private wasmSim: ParticleSim | null = null;
+  private wasmBuffer: Float32Array | null = null;
+  private wasmLayer: WasmLayer | null = null;
+  private rewindSpin = 0;
+
   private nextLightningAt = 4.5;
   private lightningIntensity = 0;
 
@@ -145,11 +180,21 @@ export class ParticleSystem {
     return this.lightningIntensity;
   }
 
+  public setRewindSpin(spin: number): void {
+    this.rewindSpin = spin;
+    this.wasmSim?.set_rewind_spin(spin);
+  }
+
   public setPreset(preset: ParticlePreset): void {
     this.clearPresetLayers();
     this.currentPreset = preset;
     this.lightningIntensity = 0;
     this.nextLightningAt = 3.5 + Math.random() * 4.5;
+
+    if (isWasmReady()) {
+      this.buildWasmLayer(wasmModeForPreset(preset));
+      return;
+    }
 
     switch (preset) {
       case 'golden_leaves':
@@ -382,11 +427,17 @@ export class ParticleSystem {
   public update(dt: number, elapsed: number, playerPos: THREE.Vector3): void {
     const safeDt = Math.min(dt, 0.1);
 
-    for (const layer of this.layers) {
-      if (layer.kind === 'points') {
-        this.updatePointsLayer(layer, safeDt, elapsed, playerPos);
-      } else {
-        this.updateRainLayer(layer, safeDt, elapsed, playerPos);
+    this.ensureWasmLayer();
+
+    if (this.wasmSim && this.wasmLayer) {
+      this.updateWasmLayer(safeDt, elapsed, playerPos);
+    } else {
+      for (const layer of this.layers) {
+        if (layer.kind === 'points') {
+          this.updatePointsLayer(layer, safeDt, elapsed, playerPos);
+        } else {
+          this.updateRainLayer(layer, safeDt, elapsed, playerPos);
+        }
       }
     }
 
@@ -401,6 +452,12 @@ export class ParticleSystem {
   }
 
   public clearPresetLayers(): void {
+    this.clearJsLayers();
+    this.clearWasmLayer();
+    this.currentPreset = null;
+  }
+
+  private clearJsLayers(): void {
     for (const layer of this.layers) {
       const obj = layer.kind === 'points' ? layer.points : layer.lines;
       this.group.remove(obj);
@@ -408,7 +465,212 @@ export class ParticleSystem {
       obj.material.dispose();
     }
     this.layers = [];
-    this.currentPreset = null;
+  }
+
+  private clearWasmLayer(): void {
+    if (this.wasmLayer) {
+      const obj =
+        this.wasmLayer.kind === 'points' ? this.wasmLayer.points : this.wasmLayer.lines;
+      this.group.remove(obj);
+      obj.geometry.dispose();
+      obj.material.dispose();
+    }
+    this.wasmLayer = null;
+    this.wasmBuffer = null;
+    this.wasmSim?.free();
+    this.wasmSim = null;
+  }
+
+  private ensureWasmLayer(): void {
+    if (this.wasmSim) return;
+    if (!isWasmReady()) return;
+    if (!this.currentPreset) return;
+
+    this.clearJsLayers();
+    this.buildWasmLayer(wasmModeForPreset(this.currentPreset));
+  }
+
+  private buildWasmLayer(mode: number): void {
+    const sim = createWasmParticleSim(mode);
+    if (!sim) return;
+    const count = sim.count();
+    const len = sim.positions_len();
+    const positions = new Float32Array(len);
+
+    if (mode === 2 || mode === 4) {
+      this.buildWasmRainLayer(sim, mode, count, positions);
+    } else {
+      this.buildWasmPointsLayer(sim, mode, count, positions);
+    }
+
+    sim.set_rewind_spin(this.rewindSpin);
+  }
+
+  private buildWasmPointsLayer(
+    sim: ParticleSim,
+    mode: number,
+    count: number,
+    positions: Float32Array,
+  ): void {
+    let size: number;
+    let opacity: number;
+    let additive: boolean;
+    let useLeaf: boolean;
+    let paletteHex: number[];
+
+    switch (mode) {
+      case 0:
+        size = 0.18;
+        opacity = 0.8;
+        additive = false;
+        useLeaf = true;
+        paletteHex = [0xe68a2e, 0xd44b2f, 0xf4b942, 0xc73a2c];
+        break;
+      case 1:
+        size = 0.14;
+        opacity = 0.5;
+        additive = true;
+        useLeaf = false;
+        paletteHex = [0xff4fa3, 0x7a5cff, 0x45d6ff, 0xff9f59];
+        break;
+      default:
+        size = 0.12;
+        opacity = 0.6;
+        additive = true;
+        useLeaf = false;
+        paletteHex = [0xff414d, 0xff7563, 0xd12638];
+        break;
+    }
+
+    const palette = paletteHex.map((hex) => new THREE.Color(hex));
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const c = palette[i % palette.length];
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const map = useLeaf ? this.leafTexture : this.discTexture;
+    const material = new THREE.PointsMaterial({
+      size,
+      map: map ?? undefined,
+      vertexColors: true,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+
+    const points = new THREE.Points(geometry, material);
+    points.frustumCulled = false;
+    this.group.add(points);
+
+    this.wasmSim = sim;
+    this.wasmBuffer = positions;
+    this.wasmLayer = { kind: 'points', points, count };
+  }
+
+  private buildWasmRainLayer(
+    sim: ParticleSim,
+    mode: number,
+    count: number,
+    positions: Float32Array,
+  ): void {
+    const linePositions = new Float32Array(count * 6);
+    const prevPositions = new Float32Array(count * 3);
+    const streakLength = mode === 4 ? 0.9 : 0.6;
+    const color = mode === 4 ? 0xc5d8f0 : 0xa8c7e8;
+    const opacity = mode === 4 ? 0.6 : 0.5;
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+
+    const material = new THREE.LineBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    });
+
+    const lines = new THREE.LineSegments(geometry, material);
+    lines.frustumCulled = false;
+    this.group.add(lines);
+
+    // Seed a sane first-frame streak: capture the freshly-spawned heads and
+    // place each "previous" head one streak-length above (rain trails upward).
+    sim.copy_positions(positions);
+    for (let i = 0; i < count; i++) {
+      prevPositions[i * 3] = positions[i * 3];
+      prevPositions[i * 3 + 1] = positions[i * 3 + 1] + streakLength;
+      prevPositions[i * 3 + 2] = positions[i * 3 + 2];
+    }
+
+    this.wasmSim = sim;
+    this.wasmBuffer = positions;
+    this.wasmLayer = { kind: 'rain', lines, count, streakLength, prevPositions };
+  }
+
+  private updateWasmLayer(dt: number, elapsed: number, playerPos: THREE.Vector3): void {
+    const sim = this.wasmSim;
+    const layer = this.wasmLayer;
+    const buffer = this.wasmBuffer;
+    if (!sim || !layer || !buffer) return;
+
+    sim.step(dt, elapsed, playerPos.x, playerPos.y, playerPos.z);
+    sim.copy_positions(buffer);
+
+    if (layer.kind === 'points') {
+      const posAttr = layer.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      posAttr.needsUpdate = true;
+      return;
+    }
+
+    const { lines, count, streakLength, prevPositions } = layer;
+    const linePositions = lines.geometry.getAttribute('position').array as Float32Array;
+
+    for (let i = 0; i < count; i++) {
+      const hx = buffer[i * 3];
+      const hy = buffer[i * 3 + 1];
+      const hz = buffer[i * 3 + 2];
+
+      const dx = hx - prevPositions[i * 3];
+      const dy = hy - prevPositions[i * 3 + 1];
+      const dz = hz - prevPositions[i * 3 + 2];
+      const len = Math.hypot(dx, dy, dz);
+
+      let tx: number;
+      let ty: number;
+      let tz: number;
+      if (len > 1e-4) {
+        const inv = 1 / len;
+        tx = hx - dx * inv * streakLength;
+        ty = hy - dy * inv * streakLength;
+        tz = hz - dz * inv * streakLength;
+      } else {
+        tx = hx;
+        ty = hy + streakLength;
+        tz = hz;
+      }
+
+      linePositions[i * 6] = hx;
+      linePositions[i * 6 + 1] = hy;
+      linePositions[i * 6 + 2] = hz;
+      linePositions[i * 6 + 3] = tx;
+      linePositions[i * 6 + 4] = ty;
+      linePositions[i * 6 + 5] = tz;
+
+      prevPositions[i * 3] = hx;
+      prevPositions[i * 3 + 1] = hy;
+      prevPositions[i * 3 + 2] = hz;
+    }
+
+    const posAttr = lines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    posAttr.needsUpdate = true;
   }
 
   public dispose(): void {

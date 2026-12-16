@@ -310,19 +310,30 @@ export const act3Script: ActScript = {
     },
 
     // -----------------------------------------------------------------------
-    // 3. Flickering Glass Payphone
+    // 3. Flickering Glass Payphone (2-Beat Coastal Memory & *69 Callback)
     // -----------------------------------------------------------------------
     act3_payphone_start: {
       id: 'act3_payphone_start',
       speaker: 'peyton',
       mood: 'guarded',
       cameraFocus: 'hotspot',
-      text: 'A salt-frosted glass phone booth flickers sickly mint against the storm. Someone scratched "NO ONE ANSWERS IN PINEHAVEN" into the aluminum coin return.',
+      text: 'A salt-frosted glass phone booth flickers sickly mint against the storm. Inside, condensation coats the pane in gray sweat, and someone gouged "NO ONE ANSWERS IN PINEHAVEN" into the aluminum coin return.',
       options: [
         {
           id: 'payphone_redial',
-          text: 'Lift the heavy receiver and press REDIAL',
-          nextNodeId: 'act3_payphone_voicemail_1',
+          text: 'Step inside, lift the cold receiver, and dial *69',
+          condition: {
+            notClue: 'clue_3am_voicemail',
+          },
+          nextNodeId: 'act3_payphone_memory_1',
+        },
+        {
+          id: 'payphone_relisten',
+          text: 'Dial *69 one more time to hear Mara’s unfinished 3:14 AM message',
+          condition: {
+            hasClue: 'clue_3am_voicemail',
+          },
+          nextNodeId: 'act3_payphone_relisten',
         },
         {
           id: 'payphone_leave',
@@ -332,11 +343,23 @@ export const act3Script: ActScript = {
       ],
     },
 
+    act3_payphone_memory_1: {
+      id: 'act3_payphone_memory_1',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      cameraFocus: 'peyton',
+      text: 'The folding door groans shut, sealing me inside wet copper and dying fluorescent buzz. Above the coin slot, a silver star sticker from Mara’s bass case is still curled at one corner—two winters ago we crammed shoulder-to-shoulder under this glass roof in a gale, splitting cold diner fries off a cardboard lid while she burned her last quarter daring KPINE’s overnight DJ to spin Mom’s B-side.',
+      autoEffects: {
+        playSfx: 'footstep',
+      },
+      nextNodeId: 'act3_payphone_voicemail_1',
+    },
+
     act3_payphone_voicemail_1: {
       id: 'act3_payphone_voicemail_1',
       speaker: 'narrator',
       cameraFocus: 'hotspot',
-      text: 'Two mechanical clicks, a burst of wet coastal static, and the ghost of an automated carrier loop. Then Mara’s voice cuts through—recorded from this very booth, October 14, 3:14 AM.',
+      text: 'You lift the heavy Bakelite receiver—slick with ocean damp—and punch *69 on the pitted steel keypad. Three dull metallic tones click down the coastal trunk line, followed by wet static and a buried October 14 carrier stamp: 3:14 AM.',
       autoEffects: {
         playSfx: 'walkman_click',
       },
@@ -346,22 +369,73 @@ export const act3Script: ActScript = {
     act3_payphone_voicemail_2: {
       id: 'act3_payphone_voicemail_2',
       speaker: 'mara',
-      speakerLabel: 'Mara (3:14 AM Voicemail)',
+      speakerLabel: 'Mara (3:14 AM — *69 Callback)',
       mood: 'desperate',
       cameraFocus: 'hotspot',
-      text: "'Peyton, pick up, pick up—look, Jude walked back up the road ten minutes ago and now there’s a black sedan idling by the boathouse with its brights off. Tell Sloane not to—'",
+      text: "'Pey—come on, pick up, pick up... look, Jude walked back up the gravel road ten minutes ago and now there’s a black sedan idling by the boathouse with its brights off. I’ve got Elena’s reel zipped inside my coat, okay? If I miss the ferry, tell Sloane not to—'",
       nextNodeId: 'act3_payphone_voicemail_3',
     },
 
     act3_payphone_voicemail_3: {
       id: 'act3_payphone_voicemail_3',
+      speaker: 'narrator',
+      cameraFocus: 'hotspot',
+      text: 'Rain hammers the booth roof so hard the carbon mic clips out. The glass door rattles, boots splash across wet cedar outside, a heavy sedan door thuds shut—and Mara’s breath catches mid-syllable before the line snaps straight to dead dial tone.',
+      autoEffects: {
+        playSfx: 'walkman_click',
+      },
+      options: [
+        {
+          id: 'payphone_hold_line',
+          text: 'Keep the dead receiver pressed against your ear in the dark',
+          nextNodeId: 'act3_payphone_beat2_hold',
+        },
+        {
+          id: 'payphone_hang_up',
+          text: 'Set the handset back onto the wet hook before your knees lock',
+          nextNodeId: 'act3_payphone_beat2_hangup',
+        },
+      ],
+    },
+
+    act3_payphone_beat2_hold: {
+      id: 'act3_payphone_beat2_hold',
       speaker: 'peyton',
       mood: 'vulnerable',
       cameraFocus: 'peyton',
-      text: "A heavy car door thuds through the earpiece, followed by a sharp dial tone. That message never hit my phone—which means either the tower dropped it, or someone scrubbed my carrier log before sunrise.",
+      text: 'I stand there until the cold Bakelite warms against my cheekbone, listening to sixty-cycle dial tone buzz over the storm. Three-fourteen AM. She stood on these exact wet tiles screaming into a dead line while I slept two miles inland—and my phone never rang once. Somebody scrubbed the tower log before sunrise.',
       autoEffects: {
         addClue: 'clue_3am_voicemail',
         playSfx: 'ink_click',
+        showConsequence:
+          "Recovered Mara's unfinished 3:14 AM *69 callback from the pier payphone.",
+      },
+      nextNodeId: null,
+    },
+
+    act3_payphone_beat2_hangup: {
+      id: 'act3_payphone_beat2_hangup',
+      speaker: 'peyton',
+      mood: 'angry',
+      cameraFocus: 'peyton',
+      text: 'I drop the handset back onto the cradle harder than I mean to; the brass bell inside pings once and dies. Mara never ran off to Portland. She stood inside this booth at 3:14 AM trying to wake me up, and somebody swept the carrier log clean before first light.',
+      autoEffects: {
+        addClue: 'clue_3am_voicemail',
+        playSfx: 'ink_click',
+        showConsequence:
+          "Recovered Mara's unfinished 3:14 AM *69 callback from the pier payphone.",
+      },
+      nextNodeId: null,
+    },
+
+    act3_payphone_relisten: {
+      id: 'act3_payphone_relisten',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      cameraFocus: 'peyton',
+      text: "'Tell Sloane not to—' The same heavy car door thuds through the earpiece and drops to dial tone. Even knowing how it cuts out, my ribs still tighten waiting for the next word she never got to finish.",
+      autoEffects: {
+        playSfx: 'walkman_click',
       },
       nextNodeId: null,
     },
@@ -594,7 +668,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'guarded',
       cameraFocus: 'jude',
-      text: 'Jude stands coatless near the seaward pilings, rain plastering dark curls to his forehead, hands buried deep in his denim jacket.',
+      text: 'Jude stands near the seaward pilings with his denim jacket soaked black to the collar, refusing the shelter of the lighthouse overhang. Rain plasters dark curls across his forehead while his knuckles white-knuckle his pockets.',
       options: [
         {
           id: 'jude_before_tape',
@@ -634,7 +708,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: "'Pey, wait—please. Don’t make me say half of this while you’re guessing in the dark. Her teal van is right behind us. Check the glovebox, fix whatever's jammed in that 4-track on the dash, and hear Mara’s voice first. Then come back and hit me with whatever you’ve got.'",
+      text: "'Wait—Pey, please. Don’t make me talk over this storm while you’re still guessing. Mara’s van is right behind us. Check the glovebox, fix whatever’s chewed up inside that 4-track on the dash, and hear her voice before you look at me like that. Then come back and hit me with all of it.'",
       nextNodeId: null,
     },
 
@@ -643,7 +717,7 @@ export const act3Script: ActScript = {
       speaker: 'peyton',
       mood: 'angry',
       cameraFocus: 'peyton',
-      text: 'The rain runs straight down my collar as I close the distance between us. Behind him, the sheared corner railing trembles every time a wave breaks.',
+      text: 'Cold rain threads straight down my neck as I close the last six feet between us. Behind Jude’s boots, the sheared corner rail shivers every time a black swell slams the pilings.',
       options: [
         {
           id: 'jude_rewind_sleeve_catch',
@@ -693,7 +767,7 @@ export const act3Script: ActScript = {
       speaker: 'peyton',
       mood: 'angry',
       cameraFocus: 'peyton',
-      text: "'You told me by the Comet you hadn’t seen Mara since Tuesday! I just listened to her 4-track, Jude. You drove her down here at two in the morning!'",
+      text: "'You leaned against my Comet hood and swore you hadn’t seen Mara since Tuesday. I just heard her breathing on that 4-track, Jude. You were standing right next to her van at two in the morning.'",
       nextNodeId: 'act3_jude_confront_2',
     },
 
@@ -702,7 +776,25 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'desperate',
       cameraFocus: 'jude',
-      text: "'Because I was terrified, okay?! She called me shaking after she broke into Julian’s archive. She had Elena’s master reel zipped inside her coat and she wanted me to drive her to the ferry dock with no headlights!'",
+      text: "He flinches like I swung at him—doesn’t even reach for an alibi. 'She called me shaking so bad she could barely hold the payphone, Pey. She’d already cracked Julian’s archive and zipped Elena’s master reel inside her jacket. She wanted me to run dark to the ferry dock with no headlights.'",
+      nextNodeId: 'act3_jude_confront_3',
+    },
+
+    act3_jude_confront_3: {
+      id: 'act3_jude_confront_3',
+      speaker: 'peyton',
+      mood: 'angry',
+      cameraFocus: 'peyton',
+      text: "'And instead of getting in the van with her, you tried to take the tape.'",
+      nextNodeId: 'act3_jude_confront_4',
+    },
+
+    act3_jude_confront_4: {
+      id: 'act3_jude_confront_4',
+      speaker: 'jude',
+      mood: 'vulnerable',
+      cameraFocus: 'jude',
+      text: "'Because Julian already had his boot on my dad’s shop! Look at me—I pawned my own amp Tuesday night just to buy us breathing room, and she was about to drop a match in both our lives. We screamed right beside that van until my throat tasted like rust. I told her I wasn’t going down for a ghost.'",
       nextNodeId: 'act3_jude_confession',
     },
 
@@ -711,7 +803,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: "'I begged her to give the reel back before Julian ruined my family’s shop too. We screamed right by that van until my throat bled. I slammed the door, walked halfway up the gravel bend... and when I looked back, taillights were already pulling away toward KPINE. I left her alone in the dark, Pey.'",
+      text: "'I slammed the van door and walked up the gravel bend without turning around. Halfway to the bluff, sedan headlights pulled onto the pier behind me—and I kept walking, Pey. I didn’t hand Mara to Julian. I just... let go of her sleeve in the dark.'",
       autoEffects: {
         captureRewindCheckpoint: true,
         addClue: 'clue_jude_guilt',
@@ -724,7 +816,7 @@ export const act3Script: ActScript = {
       id: 'act3_jude_slip',
       speaker: 'narrator',
       cameraFocus: 'wide',
-      text: "Thunder cracks dead overhead. Jude steps backward, flinching from your glare—straight onto the moss-slick corner planks. The sheared cedar rail snaps with a gunshot crack, his boots shoot out from under him, and for one sickening second he's sliding over twelve feet of black surf.",
+      text: "Thunder cracks dead overhead. You take one hard step closer—and Jude flinches backward onto the moss-slick corner planks. The sheared cedar rail snaps like a rifle shot, his boots shoot out from under him, and for one stomach-dropping heartbeat he's sliding over twelve feet of black surf.",
       autoEffects: {
         setFlag: { flag_act3_jude_slipped: true },
         playSfx: 'footstep',
@@ -745,7 +837,7 @@ export const act3Script: ActScript = {
       speaker: 'peyton',
       mood: 'desperate',
       cameraFocus: 'jude',
-      text: "I throw myself flat across the wet cedar, skinning both palms raw as my fingers lock around Jude's wrist. Dead weight jerks my shoulder nearly out of its socket before I drag him—coughing, soaked, ribs bruised—back onto solid timber.",
+      text: "I throw myself flat onto the wet cedar, skinning both palms raw as my fingers clamp around Jude's soaked wrist. Dead weight nearly wrenches my shoulder out of its socket before I haul him—coughing brine, ribs bruised, trembling—back onto solid deck.",
       autoEffects: {
         trustDelta: { jude: 5 },
         unlockJournal: 'journal_act3_jude_edge',
@@ -760,7 +852,7 @@ export const act3Script: ActScript = {
       speaker: 'peyton',
       mood: 'desperate',
       cameraFocus: 'jude',
-      text: "Time snaps backward with a cold static taste behind my teeth. Before Jude can take that blind half-step toward the broken carriage bolt, I lunge forward, grab both fists full of his soaked denim collar, and yank him straight against my chest.",
+      text: 'Time snaps backward with a cold magnetic taste behind my teeth. Before Jude can take that blind half-step onto the sheared bolt, I lunge, grab two fists full of his soaked denim collar, and yank him hard against my chest.',
       autoEffects: {
         trustDelta: { jude: 20 },
         addRewindInsight: 'insight_pier_confession',
@@ -777,7 +869,16 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: "Behind his heel, a single splinter breaks off the rotted rail and vanishes into the foam twelve feet down. Jude stares at the empty drop, then buries his shaking forehead against my wet shoulder. 'How did you—Pey, how did you know that board was gone?'",
+      text: "Behind his heel, a rotted splinter shears loose and drops into the black foam twelve feet below. Jude stares at the empty gap, then buries his shaking forehead straight into my soaked shoulder. 'How did you—Pey, my boots hadn't even slipped yet. Why didn't you let me fall?'",
+      nextNodeId: 'act3_jude_rewind_save_3',
+    },
+
+    act3_jude_rewind_save_3: {
+      id: 'act3_jude_rewind_save_3',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      cameraFocus: 'peyton',
+      text: "'Because I’m not letting anyone else in my life disappear off this pier while I stand here watching.' My fingers are still knotted in his jacket; I can feel his pulse hammering through wet denim.",
       nextNodeId: 'act3_jude_major_choice',
     },
 
@@ -786,7 +887,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: "Water pours off both of us while the lighthouse beam swings past. Jude wipes rain from his eyes, voice ragged and small. 'Look at me, Peyton. Julian has security on the bluff road and half the town council in his pocket. If we walk up to KPINE tonight, there's no coming back to quiet lives. Tell me what we're doing.'",
+      text: "Water pours off both of us as the lighthouse beam sweeps past and drops the pier back into indigo. Jude wipes rain from his eyes, his voice stripped down to bone. 'I already walked away from one Vance sister in the dark, Peyton—I’m not surviving doing it twice. Julian has security on the bluff road and half the council in his pocket. If we kick open KPINE tonight, we never get quiet lives back. Tell me what we’re doing.'",
       options: [
         {
           id: 'run_away_together',
@@ -847,7 +948,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'warm',
       cameraFocus: 'jude',
-      text: "Something breaks loose behind his ribs—not relief exactly, more like a chord finally resolving after four bars of feedback. 'Full tank in the Comet, Pey. Just tell me when to turn the key. I’m walking up that hill with you.'",
+      text: "Something breaks loose behind his ribs—not relief, more like a choked chord finally ringing true after four bars of feedback. His hand catches mine, knuckles raw and warm even in the squall. 'Full tank in the Comet, Pey. Just say when to turn the key. I’m walking up that hill beside you.'",
       nextNodeId: null,
     },
 
@@ -856,7 +957,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'guarded',
       cameraFocus: 'jude',
-      text: "Jude goes rigid, jaw clenching against the wind. 'Don't give me that noble martyr routine, Peyton—you look just like Elena when you lock everyone out. Fine. Watch the stairs inside the lobby. If you don't come out by twelve-thirty, I'm kicking the door in anyway.'",
+      text: "Jude goes rigid, jaw locking hard against the wind. 'Don't hand me that martyr routine, Peyton—you sound just like Elena right before she shut everybody out. Fine. Watch the lobby stairwell. If that transmitter doesn't flip or you aren't out by twelve-thirty, I'm breaking the glass anyway.'",
       nextNodeId: null,
     },
 
@@ -865,7 +966,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'guarded',
       cameraFocus: 'jude',
-      text: 'Jude nods toward the coast road gate glowing beneath the sodium floodlight.',
+      text: 'Jude tips his chin toward the coast road gate glowing under the wet sodium floodlight, still catching his breath.',
       options: [
         {
           id: 'jude_aftermath_run',
@@ -897,7 +998,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'warm',
       cameraFocus: 'jude',
-      text: "'Right behind you, Vance. Let's go haunt 91.7.'",
+      text: "'Right on your shoulder, Vance. Let's go haunt 91.7 and burn the return ticket.'",
       nextNodeId: null,
     },
 
@@ -906,7 +1007,7 @@ export const act3Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: "'Just... keep the Walkman rolling so I know you’re breathing, okay? Go.'",
+      text: "'Just... keep that Walkman mic hot so I know you’re breathing up there, okay? Go.'",
       nextNodeId: null,
     },
 

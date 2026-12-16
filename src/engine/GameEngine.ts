@@ -21,11 +21,14 @@ import { CameraController } from './CameraController';
 import { getParticlePresetForSky, ParticleSystem } from './ParticleSystem';
 import { PostProcessPipeline } from './PostProcessPipeline';
 import { RewindFX } from './RewindFX';
+import { createWasmPhysicsWorld, initWasmSim, isWasmReady, type PhysicsWorld } from './WasmBridge';
+
+export type SurfaceKind = 'wood' | 'asphalt' | 'grass' | 'pier' | 'concrete';
 
 export interface GameEngineCallbacks {
   onHotspotsUpdated?: (hotspots: ProjectedHotspot[]) => void;
   onInteractHotspot?: (hotspotId: string) => void;
-  onFootstep?: () => void;
+  onFootstep?: (surface?: SurfaceKind) => void;
   onRewindIntensity?: (intensity: number) => void;
 }
 
@@ -105,6 +108,10 @@ export class GameEngine {
   private postProcess: PostProcessPipeline | null = null;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
+  private wasmPhysics: PhysicsWorld | null = null;
+
+  private sketchViewfinderEnabled = false;
+
   private currentScene: SceneBuilderResult | null = null;
   private skyDome: SkyDomeController | null = null;
   private storyState: StoryState | null = null;
@@ -154,6 +161,10 @@ export class GameEngine {
   private readonly tempCandidate = new THREE.Vector3();
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
+    if (this.paused || !this.movementEnabled) {
+      return;
+    }
+
     const target = e.target as HTMLElement | null;
     if (
       target &&
@@ -184,6 +195,7 @@ export class GameEngine {
 
   private readonly handleWindowBlur = (): void => {
     this.pressedKeys.clear();
+    this.releasePointerCaptureSafe(this.activePointerId);
     this.isPointerDragging = false;
     this.activePointerId = null;
   };
@@ -194,6 +206,11 @@ export class GameEngine {
 
   private readonly handlePointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 && e.button !== 2) return;
+    if (this.paused) return;
+    const mode = this.cameraController.getMode();
+    if ((mode !== 'follow' || !this.movementEnabled) && mode !== 'viewfinder') {
+      return;
+    }
     this.activePointerId = e.pointerId;
     this.isPointerDragging = true;
     this.pointerDownX = e.clientX;
@@ -201,23 +218,30 @@ export class GameEngine {
     this.pointerLastX = e.clientX;
     this.pointerLastY = e.clientY;
     this.pointerTotalDrag = 0;
+    try {
+      this.canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore unsupported pointer capture in synthetic events.
+    }
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
     if (!this.isPointerDragging || this.activePointerId !== e.pointerId) return;
-    if (this.paused || !this.movementEnabled) return;
+    if (this.paused) return;
+    const mode = this.cameraController.getMode();
+    if ((mode !== 'follow' || !this.movementEnabled) && mode !== 'viewfinder') {
+      return;
+    }
     const dx = e.clientX - this.pointerLastX;
     const dy = e.clientY - this.pointerLastY;
     this.pointerLastX = e.clientX;
     this.pointerLastY = e.clientY;
     this.pointerTotalDrag += Math.hypot(dx, dy);
 
-    if (this.cameraController.getMode() === 'follow') {
-      this.cameraController.orbitBy(
-        -dx * POINTER_ORBIT_SENSITIVITY,
-        dy * POINTER_ORBIT_SENSITIVITY * 0.65,
-      );
-    }
+    this.cameraController.orbitBy(
+      -dx * POINTER_ORBIT_SENSITIVITY,
+      dy * POINTER_ORBIT_SENSITIVITY * 0.65,
+    );
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
@@ -227,6 +251,7 @@ export class GameEngine {
       Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 6 &&
       e.button === 0;
 
+    this.releasePointerCaptureSafe(e.pointerId);
     this.isPointerDragging = false;
     this.activePointerId = null;
 
@@ -236,13 +261,27 @@ export class GameEngine {
   };
 
   private readonly handlePointerCancel = (): void => {
+    this.releasePointerCaptureSafe(this.activePointerId);
     this.isPointerDragging = false;
     this.activePointerId = null;
   };
 
+  private releasePointerCaptureSafe(pointerId: number | null): void {
+    if (pointerId === null) return;
+    try {
+      if (this.canvas.hasPointerCapture?.(pointerId)) {
+        this.canvas.releasePointerCapture?.(pointerId);
+      }
+    } catch {
+      // Ignore unsupported pointer capture in synthetic events.
+    }
+  }
+
   constructor(canvas: HTMLCanvasElement, callbacks: GameEngineCallbacks = {}) {
     this.canvas = canvas;
     this.callbacks = callbacks;
+
+    void initWasmSim();
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -323,6 +362,7 @@ export class GameEngine {
     if (this.disposed) return;
 
     this.cleanupActiveScene();
+    this.setSketchViewfinderMode(false);
 
     this.currentScene = sceneResult;
     this.storyState = storyState;
@@ -367,6 +407,8 @@ export class GameEngine {
 
     sceneResult.applyVisualState(storyState);
     this.updateProjectedHotspots();
+
+    this.ensureWasmPhysics();
   }
 
   public updateHotspotsMeta(
@@ -380,9 +422,13 @@ export class GameEngine {
   }
 
   public setMovementEnabled(enabled: boolean): void {
+    const changed = this.movementEnabled !== enabled;
     this.movementEnabled = enabled;
-    if (!enabled) {
+    if (changed || !enabled) {
       this.pressedKeys.clear();
+    }
+    if (!enabled) {
+      this.releasePointerCaptureSafe(this.activePointerId);
       this.isPointerDragging = false;
       this.activePointerId = null;
       this.moveVelocity.set(0, 0);
@@ -390,9 +436,13 @@ export class GameEngine {
   }
 
   public setPaused(paused: boolean): void {
+    const changed = this.paused !== paused;
     this.paused = paused;
-    if (paused) {
+    if (changed || paused) {
       this.pressedKeys.clear();
+    }
+    if (paused) {
+      this.releasePointerCaptureSafe(this.activePointerId);
       this.isPointerDragging = false;
       this.activePointerId = null;
       this.moveVelocity.set(0, 0);
@@ -521,6 +571,7 @@ export class GameEngine {
 
   public setRewindActive(active: boolean): void {
     this.rewindFX.setActive(active);
+    this.particleSystem.setRewindSpin(active ? 2.6 : 0);
     if (active) {
       const origin = this.peytonRig.root.position.clone();
       origin.y += 1.05;
@@ -534,6 +585,101 @@ export class GameEngine {
       ? new THREE.Vector3(origin.x, origin.y, origin.z)
       : this.peytonRig.root.position.clone().add(new THREE.Vector3(0, 1.05, 0));
     this.particleSystem.emitRewindRibbonBurst(burstOrigin);
+  }
+
+  public setSketchViewfinderMode(enabled: boolean): void {
+    if (this.disposed || this.sketchViewfinderEnabled === enabled) return;
+    this.sketchViewfinderEnabled = enabled;
+    this.cameraController.setViewfinderMode(enabled);
+    // Hide Peyton while framing so her head isn't in front of the lens.
+    this.peytonRig.root.visible = !enabled;
+  }
+
+  public adjustSketchZoom(fovDelta: number): void {
+    if (this.disposed || !this.sketchViewfinderEnabled) return;
+    // App.tsx passes FOV delta (-delta * 16); convert back to CameraController zoom delta.
+    this.cameraController.adjustViewfinderZoom(-fovDelta / 16);
+  }
+
+  public getSketchZoom(): number {
+    return this.cameraController.getTargetFov();
+  }
+
+  public captureCharcoalSketchDataUrl(): string | null {
+    if (this.disposed || typeof document === 'undefined') return null;
+
+    const width = 560;
+    const height = 360;
+
+    let renderTarget: THREE.WebGLRenderTarget;
+    try {
+      renderTarget = new THREE.WebGLRenderTarget(width, height, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
+    } catch {
+      return null;
+    }
+
+    const previousTarget = this.renderer.getRenderTarget();
+    const previousAspect = this.camera.aspect;
+
+    let rendered = false;
+    this.renderer.setRenderTarget(renderTarget);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    try {
+      this.renderer.render(this.scene, this.camera);
+      rendered = true;
+    } catch {
+      rendered = false;
+    } finally {
+      this.renderer.setRenderTarget(previousTarget);
+      this.camera.aspect = previousAspect;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (!rendered) {
+      renderTarget.dispose();
+      return null;
+    }
+
+    const pixels = new Uint8Array(width * height * 4);
+    try {
+      this.renderer.readRenderTargetPixels(renderTarget, 0, 0, width, height, pixels);
+    } catch {
+      renderTarget.dispose();
+      return null;
+    }
+    renderTarget.dispose();
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const imageData = ctx.createImageData(width, height);
+    for (let y = 0; y < height; y++) {
+      const srcRow = (height - 1 - y) * width * 4;
+      const dstRow = y * width * 4;
+      for (let x = 0; x < width; x++) {
+        const s = srcRow + x * 4;
+        const d = dstRow + x * 4;
+        imageData.data[d] = pixels[s];
+        imageData.data[d + 1] = pixels[s + 1];
+        imageData.data[d + 2] = pixels[s + 2];
+        imageData.data[d + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(this.applyCharcoalSketchPass(imageData, width, height), 0, 0);
+
+    try {
+      return canvas.toDataURL('image/jpeg', 0.86);
+    } catch {
+      return null;
+    }
   }
 
   public setGraphicsSettings(settings: Partial<GraphicsSettings>): void {
@@ -611,6 +757,8 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
+    this.ensureWasmPhysics();
+
     const rawDt = (now - this.lastTimestamp) / 1000;
     this.lastTimestamp = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.08);
@@ -687,7 +835,12 @@ export class GameEngine {
     this.updateFootstepRipples(dt);
 
     this.cameraController.update(dt, this.elapsed, this.peytonRig.root.position);
-    const rewindIntensity = this.rewindFX.update(dt, this.elapsed, this.camera, BASE_CAMERA_FOV);
+    const rewindIntensity = this.rewindFX.update(
+      dt,
+      this.elapsed,
+      this.camera,
+      this.cameraController.getTargetFov(),
+    );
     this.postProcess?.setRewindIntensity(rewindIntensity);
 
     this.updateProjectedHotspots();
@@ -769,7 +922,7 @@ export class GameEngine {
     this.strideAccum += movedDist;
     if (this.strideAccum >= FOOTSTEP_STRIDE_METERS) {
       this.strideAccum -= FOOTSTEP_STRIDE_METERS;
-      this.callbacks.onFootstep?.();
+      this.callbacks.onFootstep?.(this.detectSurfaceUnderPlayer());
       this.spawnFootstepRipple(sprinting);
     }
 
@@ -968,10 +1121,82 @@ export class GameEngine {
     this.footstepRipples = [];
   }
 
+  private ensureWasmPhysics(): void {
+    if (this.disposed || this.wasmPhysics || !this.currentScene) return;
+    if (!isWasmReady()) return;
+
+    const world = createWasmPhysicsWorld();
+    if (!world) return;
+
+    try {
+      world.set_bounds(
+        this.currentScene.bounds.minX,
+        this.currentScene.bounds.maxX,
+        this.currentScene.bounds.minZ,
+        this.currentScene.bounds.maxZ,
+      );
+      for (const box of this.currentScene.colliders) {
+        world.add_collider(box.minX, box.maxX, box.minZ, box.maxZ);
+      }
+      this.wasmPhysics = world;
+      this.cameraController.setPhysicsWorld(world);
+    } catch {
+      try {
+        world.free();
+      } catch {
+        // Ignore — wasm module may already be torn down.
+      }
+      this.wasmPhysics = null;
+    }
+  }
+
+  private detectSurfaceUnderPlayer(): SurfaceKind {
+    if (!this.currentScene) return 'concrete';
+
+    const act = this.currentScene.act;
+    const x = this.peytonRig.root.position.x;
+    const z = this.peytonRig.root.position.z;
+
+    switch (act) {
+      case 1:
+        if (z < 3.8) return 'wood';
+        if (x >= -4.5 && x <= 4.5 && z >= 3.8) return 'asphalt';
+        return 'grass';
+      case 2:
+        return 'wood';
+      case 3:
+        return z >= -3 ? 'pier' : 'asphalt';
+      case 4:
+      case 5:
+        return 'concrete';
+      default:
+        return 'concrete';
+    }
+  }
+
   private resolveCollisions(): void {
     if (!this.currentScene) return;
 
     const pos = this.peytonRig.root.position;
+
+    if (this.wasmPhysics) {
+      try {
+        const resolved = this.wasmPhysics.resolve_circle_movement(pos.x, pos.z, PLAYER_RADIUS);
+        pos.x = resolved[0];
+        pos.z = resolved[1];
+        return;
+      } catch {
+        // WASM resolution failed — drop it and fall back to the JS AABB path.
+        try {
+          this.wasmPhysics.free();
+        } catch {
+          // Ignore — wasm module may already be torn down.
+        }
+        this.wasmPhysics = null;
+        this.cameraController.setPhysicsWorld(null);
+      }
+    }
+
     const { colliders, bounds } = this.currentScene;
 
     for (let iter = 0; iter < 2; iter++) {
@@ -1013,6 +1238,71 @@ export class GameEngine {
         bounds.maxZ - PLAYER_RADIUS,
       );
     }
+  }
+
+  private applyCharcoalSketchPass(source: ImageData, width: number, height: number): ImageData {
+    const src = source.data;
+    const out = new Uint8ClampedArray(src.length);
+
+    // 1. Perceptual luminance.
+    const lum = new Float32Array(width * height);
+    for (let i = 0; i < lum.length; i++) {
+      const idx = i * 4;
+      lum[i] = src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114;
+    }
+
+    // 2. Crisp Sobel edge magnitude (normalized to [0, 1]).
+    const edge = new Float32Array(width * height);
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const i = y * width + x;
+        const tl = lum[i - width - 1];
+        const tc = lum[i - width];
+        const tr = lum[i - width + 1];
+        const ml = lum[i - 1];
+        const mr = lum[i + 1];
+        const bl = lum[i + width - 1];
+        const bc = lum[i + width];
+        const br = lum[i + width + 1];
+
+        const gx = tr + 2 * mr + br - tl - 2 * ml - bl;
+        const gy = bl + 2 * bc + br - tl - 2 * tc - tr;
+        edge[i] = Math.min(1, Math.sqrt(gx * gx + gy * gy) / 240);
+      }
+    }
+
+    // 3. Charcoal ink on warm cream paper with pencil cross-hatch + grain.
+    const paperR = 0xf4;
+    const paperG = 0xea;
+    const paperB = 0xd5;
+    const inkR = 0x2b;
+    const inkG = 0x27;
+    const inkB = 0x22;
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const shade = (255 - lum[i]) / 255;
+
+        const hatch1 = ((x + y) & 7) === 0 ? 1 : 0;
+        const hatch2 = ((x - y + 4096) & 9) === 0 ? 1 : 0;
+        const hatch = (hatch1 + hatch2) * shade * 0.16;
+
+        let ink = edge[i] + shade * shade * 0.5 + hatch;
+        if (ink > 1) ink = 1;
+
+        const grain = (((x * 37) ^ (y * 53)) & 15) / 15 - 0.5;
+        const paperNoise = grain * 5;
+
+        const idx = i * 4;
+        out[idx] = paperR + paperNoise + (inkR - paperR) * ink;
+        out[idx + 1] = paperG + paperNoise + (inkG - paperG) * ink;
+        out[idx + 2] = paperB + paperNoise + (inkB - paperB) * ink;
+        out[idx + 3] = 255;
+      }
+    }
+
+    return new ImageData(out, width, height);
   }
 
   private updateProjectedHotspots(): void {
@@ -1127,6 +1417,16 @@ export class GameEngine {
       this.scene.remove(this.currentScene.group);
       this.currentScene.dispose();
       this.currentScene = null;
+    }
+
+    if (this.wasmPhysics) {
+      try {
+        this.wasmPhysics.free();
+      } catch {
+        // Ignore — wasm module may already be torn down.
+      }
+      this.wasmPhysics = null;
+      this.cameraController.setPhysicsWorld(null);
     }
 
     if (this.skyDome) {

@@ -6,7 +6,6 @@ import { createPainterlyMaterial } from './shaders';
 import {
   cloneGlbNormalized,
   loadRawGlb,
-  type LoadedGlbAsset,
 } from './modelLoader';
 
 export type HeldPropType = 'guitar' | 'sketchbook' | 'walkman' | 'mic' | 'coffee';
@@ -876,12 +875,8 @@ function buildHeldProp(
 
 interface RealCharacterSpec {
   url: string;
-  animUrl?: string;
-  filterPositionTracks?: boolean;
   targetHeight: number;
-  kind: 'mixamo' | 'cesium';
-  recolor?: Record<string, number>;
-  tintAll?: number;
+  kind: 'mixamo';
   rimColor: number;
   rimStrength: number;
   emissiveColor?: number;
@@ -890,78 +885,57 @@ interface RealCharacterSpec {
 
 const REAL_CHARACTER_SPECS: Record<CharacterId, RealCharacterSpec> = {
   peyton: {
-    url: './models/char_hvgirl.glb',
+    url: './models/char_peyton.glb',
     targetHeight: 1.67,
     kind: 'mixamo',
-    recolor: {
-      hair: 0xd4ae5c,
-      'T-shirt': 0x5e1824,
-      short: 0x1c202a,
-      belt: 0x1c202a,
-      brown: 0x151317,
-    },
     rimColor: 0xdba96e,
     rimStrength: 0.36,
   },
+  jude: {
+    url: './models/char_jude.glb',
+    targetHeight: 1.78,
+    kind: 'mixamo',
+    rimColor: 0x89a8d6,
+    rimStrength: 0.32,
+  },
   sloane: {
-    url: './models/char_hvgirl.glb',
+    url: './models/char_sloane.glb',
     targetHeight: 1.69,
     kind: 'mixamo',
-    recolor: {
-      hair: 0x7a2c1e,
-      'T-shirt': 0xc28422,
-      short: 0x1d1d24,
-    },
     rimColor: 0xe8b96a,
     rimStrength: 0.34,
   },
-  elena: {
-    url: './models/char_hvgirl.glb',
-    targetHeight: 1.68,
+  cole: {
+    url: './models/char_cole.glb',
+    targetHeight: 1.81,
     kind: 'mixamo',
-    recolor: {
-      hair: 0xa86a3a,
-      'T-shirt': 0xe2d7c1,
-    },
-    rimColor: 0xffc67a,
-    rimStrength: 0.58,
-    emissiveColor: 0x422a14,
-    emissiveIntensity: 0.16,
+    rimColor: 0xd99b66,
+    rimStrength: 0.3,
   },
   mara: {
-    url: './models/char_michelle.glb',
-    animUrl: './models/char_hvgirl.glb',
-    filterPositionTracks: true,
+    url: './models/char_mara.glb',
     targetHeight: 1.68,
     kind: 'mixamo',
     rimColor: 0x7ae2f0,
     rimStrength: 0.56,
     emissiveColor: 0x163847,
-    emissiveIntensity: 0.16,
-  },
-  jude: {
-    url: './models/char_cesium_man.glb',
-    targetHeight: 1.77,
-    kind: 'cesium',
-    tintAll: 0x6e85a6,
-    rimColor: 0x89a8d6,
-    rimStrength: 0.32,
-  },
-  cole: {
-    url: './models/char_cesium_man.glb',
-    targetHeight: 1.8,
-    kind: 'cesium',
-    tintAll: 0x9e6d55,
-    rimColor: 0xd99b66,
-    rimStrength: 0.3,
+    emissiveIntensity: 0.1,
   },
   julian: {
-    url: './models/char_cesium_man.glb',
-    targetHeight: 1.81,
-    kind: 'cesium',
-    tintAll: 0x4a505e,
+    url: './models/char_julian.glb',
+    targetHeight: 1.82,
+    kind: 'mixamo',
     rimColor: 0x9aaec7,
     rimStrength: 0.3,
+  },
+  elena: {
+    url: './models/char_elena.glb',
+    targetHeight: 1.68,
+    kind: 'mixamo',
+    rimColor: 0xffc67a,
+    rimStrength: 0.58,
+    emissiveColor: 0x422a14,
+    emissiveIntensity: 0.1,
   },
 };
 
@@ -1017,6 +991,7 @@ function cloneAndStyleRealMaterials(
   spec: RealCharacterSpec,
   records: MaterialRecord[],
 ): void {
+  const clonedGeomMap = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const clonedMap = new Map<THREE.Material, THREE.Material>();
 
   const cloneOne = (orig: THREE.Material): THREE.Material => {
@@ -1025,20 +1000,9 @@ function cloneAndStyleRealMaterials(
 
     const cloned = orig.clone();
     if (cloned instanceof THREE.MeshStandardMaterial) {
-      const matName = cloned.name;
-      if (spec.recolor && matName in spec.recolor) {
-        cloned.color.setHex(spec.recolor[matName]);
-        if (matName === 'belt') {
-          cloned.roughness = Math.max(cloned.roughness, 0.55);
-          cloned.metalness = Math.min(cloned.metalness, 0.25);
-        }
-      } else if (spec.tintAll !== undefined) {
-        cloned.color.setHex(spec.tintAll);
-      }
-
       if (spec.emissiveColor !== undefined) {
         cloned.emissive.setHex(spec.emissiveColor);
-        cloned.emissiveIntensity = spec.emissiveIntensity ?? 0.15;
+        cloned.emissiveIntensity = spec.emissiveIntensity ?? 0.1;
       }
 
       attachGlbFresnelRim(cloned, spec.rimColor, spec.rimStrength);
@@ -1057,6 +1021,15 @@ function cloneAndStyleRealMaterials(
   realModel.traverse((node) => {
     if (!(node as THREE.Mesh).isMesh) return;
     const mesh = node as THREE.Mesh;
+    // Clone geometry per character instance so rig.dispose() never corrupts rawGlbCache
+    const origGeom = mesh.geometry;
+    let clonedGeom = clonedGeomMap.get(origGeom);
+    if (!clonedGeom) {
+      clonedGeom = origGeom.clone();
+      clonedGeomMap.set(origGeom, clonedGeom);
+    }
+    mesh.geometry = clonedGeom;
+
     if (Array.isArray(mesh.material)) {
       mesh.material = mesh.material.map(cloneOne);
     } else if (mesh.material) {
@@ -1086,14 +1059,6 @@ function applyOpacityToMaterialRecords(
     mat.opacity = nextOpacity;
     mat.depthWrite = !shouldBeTransparent;
   }
-}
-
-function filterQuaternionOnlyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
-  const cloned = clip.clone();
-  cloned.tracks = cloned.tracks.filter(
-    (track) => track.name.endsWith('.quaternion') && !track.name.endsWith('.position'),
-  );
-  return cloned;
 }
 
 export function createCharacterRig(
@@ -1231,9 +1196,12 @@ export function createCharacterRig(
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
 
-      // Dispose freshly allocated procedural geometries (fallback + held props).
-      // Shared geometries inside RealCharacterModel belong to the loadRawGlb cache.
-      for (const container of [fallback, propAnchor]) {
+      // Dispose freshly allocated procedural geometries (fallback + held props)
+      // along with instance-cloned geometries on RealCharacterModel.
+      const containers = realModel
+        ? [fallback, propAnchor, realModel]
+        : [fallback, propAnchor];
+      for (const container of containers) {
         container.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             geometries.add(obj.geometry);
@@ -1266,11 +1234,8 @@ export function createCharacterRig(
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
     const spec = REAL_CHARACTER_SPECS[characterId];
-    const assetPromise: Promise<[LoadedGlbAsset | null, LoadedGlbAsset | null]> = spec.animUrl
-      ? Promise.all([loadRawGlb(spec.url), loadRawGlb(spec.animUrl)])
-      : loadRawGlb(spec.url).then((asset) => [asset, null]);
 
-    void assetPromise.then(([asset, animAsset]) => {
+    void loadRawGlb(spec.url).then((asset) => {
       if (disposed || !asset) return;
 
       const realModel = cloneGlbNormalized(asset, {
@@ -1287,71 +1252,45 @@ export function createCharacterRig(
       const headBone = findObjectByNames(realModel, [
         'mixamorigHead',
         'mixamorig:Head',
-        'Skeleton_neck_joint_2',
       ]);
       const spineBone = findObjectByNames(realModel, [
         'mixamorigSpine1',
         'mixamorig:Spine1',
         'mixamorigSpine',
         'mixamorig:Spine',
-        'Skeleton_torso_joint_2',
       ]);
       const rightHandBone = findObjectByNames(realModel, [
         'mixamorigRightHand',
         'mixamorig:RightHand',
-        'Skeleton_arm_joint_R__3_',
       ]);
 
       const mixer = new THREE.AnimationMixer(realModel);
       let idleAction: THREE.AnimationAction | null = null;
       let walkAction: THREE.AnimationAction | null = null;
 
-      if (spec.kind === 'mixamo') {
-        const sourceClips = animAsset?.animations ?? asset.animations;
-        const rawIdle = sourceClips.find((c) => c.name === 'Idle') ?? sourceClips[0];
-        const rawWalk = sourceClips.find((c) => c.name === 'Walking') ?? rawIdle;
+      const idleClip =
+        THREE.AnimationClip.findByName(asset.animations, 'Idle') ??
+        asset.animations[0] ??
+        null;
+      const walkClip =
+        THREE.AnimationClip.findByName(asset.animations, 'Walking') ??
+        null;
 
-        const idleClip = rawIdle
-          ? spec.filterPositionTracks
-            ? filterQuaternionOnlyClip(rawIdle)
-            : rawIdle
-          : null;
-        const walkClip = rawWalk
-          ? spec.filterPositionTracks
-            ? filterQuaternionOnlyClip(rawWalk)
-            : rawWalk
-          : null;
-
-        if (idleClip) {
-          idleAction = mixer.clipAction(idleClip);
-          idleAction.setLoop(THREE.LoopRepeat, Infinity);
-          idleAction.enabled = true;
-          idleAction.setEffectiveWeight(1);
-          idleAction.play();
-        }
-        if (walkClip) {
-          walkAction = mixer.clipAction(walkClip);
-          walkAction.setLoop(THREE.LoopRepeat, Infinity);
-          walkAction.enabled = true;
-          walkAction.setEffectiveWeight(idleAction ? 0 : 1);
-          walkAction.play();
-        }
-        mixer.update(0);
-      } else {
-        const walkClip =
-          asset.animations.find((c) => c.name === 'Anim_0' || c.name === 'animation_0') ??
-          asset.animations[0];
-        if (walkClip) {
-          walkAction = mixer.clipAction(walkClip);
-          walkAction.setLoop(THREE.LoopRepeat, Infinity);
-          walkAction.enabled = true;
-          walkAction.setEffectiveWeight(1);
-          walkAction.time = 0.28;
-          walkAction.paused = true;
-          walkAction.play();
-          mixer.update(0);
-        }
+      if (idleClip) {
+        idleAction = mixer.clipAction(idleClip);
+        idleAction.setLoop(THREE.LoopRepeat, Infinity);
+        idleAction.enabled = true;
+        idleAction.setEffectiveWeight(1);
+        idleAction.play();
       }
+      if (walkClip && walkClip !== idleClip) {
+        walkAction = mixer.clipAction(walkClip);
+        walkAction.setLoop(THREE.LoopRepeat, Infinity);
+        walkAction.enabled = true;
+        walkAction.setEffectiveWeight(idleAction ? 0 : 1);
+        walkAction.play();
+      }
+      mixer.update(0);
 
       root.userData.realModel = realModel;
       root.userData.mixer = mixer;

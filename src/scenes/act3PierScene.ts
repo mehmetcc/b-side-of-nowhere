@@ -922,11 +922,12 @@ export function buildAct3Scene(): SceneBuilderResult {
   // -------------------------------------------------------------------------
   const pierWoodMat = createPainterlyMaterial({
     customTexture: getCachedTex('wood_pier', 2, 6),
-    roughness: 0.3,
+    roughness: 0.34,
     metalness: 0.1,
     rimColor: 0x7699bd,
     rimStrength: 0.26,
   });
+  pierWoodMat.envMapIntensity = 1.15;
   const pilingMat = createPainterlyMaterial({
     customTexture: getCachedTex('wood_pier', 1, 2),
     color: 0x45413e,
@@ -1154,6 +1155,93 @@ export function buildAct3Scene(): SceneBuilderResult {
   const mooredSkiff = createMooredSkiff([-4.02, -1.42, 4.25]);
   mooredSkiff.group.rotation.y = 0.1;
   group.add(mooredSkiff.group);
+
+  // Distant harbor channel buoy with soft red blink light out in the dark ocean
+  const buoyGroup = new THREE.Group();
+  buoyGroup.name = 'HarborChannelBuoy';
+  buoyGroup.position.set(-18, -1.32, 26);
+  group.add(buoyGroup);
+
+  const buoyHullMat = new THREE.MeshStandardMaterial({
+    color: 0x7d2328,
+    roughness: 0.68,
+    metalness: 0.32,
+  });
+  const buoySteelMat = new THREE.MeshStandardMaterial({
+    color: 0x262d36,
+    roughness: 0.54,
+    metalness: 0.68,
+  });
+
+  const buoyFloat = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.56, 0.44, 0.72, 10),
+    buoyHullMat,
+  );
+  buoyFloat.position.y = 0.08;
+  buoyGroup.add(buoyFloat);
+
+  const buoyCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.62, 0.62, 0.12, 10),
+    buoySteelMat,
+  );
+  buoyCollar.position.y = 0.28;
+  buoyGroup.add(buoyCollar);
+
+  for (const [sx, sz] of [
+    [-0.24, -0.24],
+    [0.24, -0.24],
+    [-0.24, 0.24],
+    [0.24, 0.24],
+  ] as [number, number][]) {
+    const strut = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.034, 1.24, 6),
+      buoySteelMat,
+    );
+    strut.position.set(sx * 0.72, 0.98, sz * 0.72);
+    strut.rotation.z = sx * 0.34;
+    strut.rotation.x = -sz * 0.34;
+    buoyGroup.add(strut);
+  }
+
+  const buoyCrown = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.26, 0.08, 10),
+    buoySteelMat,
+  );
+  buoyCrown.position.y = 1.58;
+  buoyGroup.add(buoyCrown);
+
+  const buoyBeaconMat = createEmissiveGlowMaterial(0xff2c38, 0.35);
+  const buoyBeacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 0.2, 10),
+    buoyBeaconMat,
+  );
+  buoyBeacon.position.y = 1.72;
+  buoyGroup.add(buoyBeacon);
+
+  const buoyCap = new THREE.Mesh(
+    new THREE.ConeGeometry(0.18, 0.14, 10),
+    buoySteelMat,
+  );
+  buoyCap.position.y = 1.89;
+  buoyGroup.add(buoyCap);
+
+  const buoyHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xff2c38,
+    transparent: true,
+    opacity: 0.12,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const buoyHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 12, 10),
+    buoyHaloMat,
+  );
+  buoyHalo.position.y = 1.72;
+  buoyGroup.add(buoyHalo);
+
+  const buoyLight = new THREE.PointLight(0xff3040, 0.35, 22, 1.4);
+  buoyLight.position.set(0, 1.78, 0);
+  buoyGroup.add(buoyLight);
 
   // -------------------------------------------------------------------------
   // 9. Rain-Soaked Memorial Lilies & Guitar Picks on Pier 4 (-3.02, 0, 4.2)
@@ -1763,6 +1851,16 @@ export function buildAct3Scene(): SceneBuilderResult {
     const strobeWave = Math.pow(Math.max(0, Math.sin(elapsed * 2.4)), 6);
     towerStrobeMat.emissiveIntensity = 0.4 + strobeWave * 3.2;
 
+    // Gentle distant harbor buoy swell bob & soft red blink pulsing through coastal mist
+    buoyGroup.position.y = -1.32 + Math.sin(elapsed * 1.15 + 0.7) * 0.09;
+    buoyGroup.rotation.z = Math.sin(elapsed * 0.9 + 0.4) * 0.075;
+    buoyGroup.rotation.x = Math.cos(elapsed * 0.75 + 1.1) * 0.055;
+    const buoyPulse = Math.pow(Math.max(0, Math.sin(elapsed * 1.35 + 0.8)), 4);
+    buoyBeaconMat.emissiveIntensity = 0.22 + buoyPulse * 2.85;
+    buoyHaloMat.opacity = 0.05 + buoyPulse * 0.34;
+    buoyHalo.scale.setScalar(0.82 + buoyPulse * 0.65);
+    buoyLight.intensity = 0.15 + buoyPulse * 2.25;
+
     // Periodic distant storm lightning flash across the ocean
     if (elapsed >= nextStormFlashAt) {
       stormFlashIntensity = 1.0;
@@ -1830,6 +1928,10 @@ export function buildAct3Scene(): SceneBuilderResult {
     const disposedMaterials = new Set<THREE.Material>();
 
     group.traverse((obj) => {
+      if (obj instanceof THREE.Light) {
+        obj.dispose();
+        return;
+      }
       if (obj instanceof THREE.Mesh) {
         if (!disposedGeometries.has(obj.geometry)) {
           disposedGeometries.add(obj.geometry);

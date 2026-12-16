@@ -63,6 +63,23 @@ interface OverheadSculpture {
   axis: 'y' | 'z';
 }
 
+interface StormCloudCluster {
+  group: THREE.Group;
+  baseX: number;
+  baseY: number;
+  driftAmp: number;
+  driftSpeed: number;
+  phase: number;
+}
+
+interface HarborWindowBucket {
+  material: THREE.MeshStandardMaterial;
+  baseIntensity: number;
+  speed: number;
+  phase: number;
+  amp: number;
+}
+
 function addBoxMesh(
   parent: THREE.Object3D,
   w: number,
@@ -1035,6 +1052,16 @@ export function buildAct5Scene(): SceneBuilderResult {
   elenaSunLight.position.set(0.2, 3.8, -2.85);
   elenaIsland.add(elenaSunLight);
 
+  // Subtle warm golden-amber accent lights flanking Elena's turntable island
+  // to deepen the intimate contrast against the cold void and storm rooftop
+  const elenaAmberDeckLight = new THREE.PointLight(0xffb44c, 1.05, 6.2, 1.6);
+  elenaAmberDeckLight.position.set(-0.9, 1.05, -3.25);
+  elenaIsland.add(elenaAmberDeckLight);
+
+  const elenaAmberHaloLight = new THREE.PointLight(0xffcc6e, 0.9, 6.8, 1.5);
+  elenaAmberHaloLight.position.set(1.35, 1.5, -2.35);
+  elenaIsland.add(elenaAmberHaloLight);
+
   // Translucent Elena standing softly beside the turntable (flush on sunlit deck y = 0.04)
   const elenaRig = createCharacterRig('elena', { ghost: true });
   elenaRig.root.position.set(0.95, 0.04, -3.15);
@@ -1327,6 +1354,120 @@ export function buildAct5Scene(): SceneBuilderResult {
   });
   rooftopGroup.add(rightFairy);
 
+  // Bruised indigo/violet storm clouds brooding high over the rooftop & harbor
+  const rooftopStormClouds = new THREE.Group();
+  rooftopStormClouds.name = 'RooftopBruisedStormClouds';
+  rooftopGroup.add(rooftopStormClouds);
+
+  const cloudCoreGeo = new THREE.DodecahedronGeometry(1, 1);
+  const cloudWispGeo = new THREE.IcosahedronGeometry(1, 1);
+
+  const cloudIndigoMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1738,
+    emissive: 0x261a4b,
+    emissiveIntensity: 0.45,
+    roughness: 0.96,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.88,
+    fog: true,
+  });
+  const cloudVioletMat = new THREE.MeshStandardMaterial({
+    color: 0x2a1e4d,
+    emissive: 0x3e266b,
+    emissiveIntensity: 0.52,
+    roughness: 0.93,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.8,
+    fog: true,
+  });
+  const cloudVeilMat = new THREE.MeshStandardMaterial({
+    color: 0x3c2c66,
+    emissive: 0x56398f,
+    emissiveIntensity: 0.42,
+    roughness: 0.9,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.46,
+    depthWrite: false,
+    fog: true,
+  });
+
+  const stormCloudSpecs: {
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    rotY: number;
+    driftAmp: number;
+    driftSpeed: number;
+    phase: number;
+  }[] = [
+    { x: -11.5, y: 12.6, z: 4.5, scale: 1.25, rotY: 0.35, driftAmp: 0.95, driftSpeed: 0.18, phase: 0.2 },
+    { x: 11.0, y: 12.9, z: 5.5, scale: 1.3, rotY: -0.45, driftAmp: 1.05, driftSpeed: 0.16, phase: 1.4 },
+    { x: -4.2, y: 14.2, z: 8.5, scale: 1.4, rotY: 0.15, driftAmp: 1.2, driftSpeed: 0.14, phase: 2.3 },
+    { x: 5.4, y: 14.8, z: 10.2, scale: 1.35, rotY: -0.22, driftAmp: 1.15, driftSpeed: 0.15, phase: 3.1 },
+    { x: -13.8, y: 13.4, z: 15.0, scale: 1.5, rotY: 0.62, driftAmp: 1.25, driftSpeed: 0.13, phase: 4.0 },
+    { x: 13.5, y: 13.6, z: 16.5, scale: 1.55, rotY: -0.58, driftAmp: 1.3, driftSpeed: 0.12, phase: 5.2 },
+    { x: -6.5, y: 15.6, z: 21.5, scale: 1.7, rotY: 0.28, driftAmp: 1.45, driftSpeed: 0.11, phase: 1.9 },
+    { x: 7.2, y: 15.9, z: 23.0, scale: 1.75, rotY: -0.32, driftAmp: 1.5, driftSpeed: 0.1, phase: 3.7 },
+    { x: -17.5, y: 14.6, z: 27.5, scale: 1.85, rotY: 0.4, driftAmp: 1.6, driftSpeed: 0.09, phase: 0.8 },
+    { x: 17.0, y: 14.9, z: 29.0, scale: 1.8, rotY: -0.5, driftAmp: 1.55, driftSpeed: 0.1, phase: 2.8 },
+  ];
+
+  const cloudPuffOffsets: {
+    ox: number;
+    oy: number;
+    oz: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    kind: 'indigo' | 'violet' | 'veil';
+  }[] = [
+    { ox: 0, oy: 0.15, oz: 0, sx: 3.4, sy: 1.25, sz: 2.4, kind: 'indigo' },
+    { ox: -2.2, oy: -0.1, oz: 0.5, sx: 2.5, sy: 1.05, sz: 2.0, kind: 'violet' },
+    { ox: 2.3, oy: 0.05, oz: -0.4, sx: 2.6, sy: 1.1, sz: 2.1, kind: 'indigo' },
+    { ox: 0.3, oy: 0.72, oz: 0.25, sx: 2.2, sy: 1.0, sz: 1.75, kind: 'violet' },
+    { ox: -0.4, oy: -0.55, oz: -0.2, sx: 3.8, sy: 0.55, sz: 2.7, kind: 'veil' },
+  ];
+
+  const stormCloudClusters: StormCloudCluster[] = [];
+  for (const spec of stormCloudSpecs) {
+    const cluster = new THREE.Group();
+    cluster.position.set(spec.x, spec.y, spec.z);
+    cluster.rotation.y = spec.rotY;
+    cluster.scale.setScalar(spec.scale);
+
+    for (const puff of cloudPuffOffsets) {
+      const geo = puff.kind === 'veil' ? cloudWispGeo : cloudCoreGeo;
+      const mat =
+        puff.kind === 'indigo'
+          ? cloudIndigoMat
+          : puff.kind === 'violet'
+            ? cloudVioletMat
+            : cloudVeilMat;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(puff.ox, puff.oy, puff.oz);
+      mesh.scale.set(puff.sx, puff.sy, puff.sz);
+      cluster.add(mesh);
+    }
+
+    rooftopStormClouds.add(cluster);
+    stormCloudClusters.push({
+      group: cluster,
+      baseX: spec.x,
+      baseY: spec.y,
+      driftAmp: spec.driftAmp,
+      driftSpeed: spec.driftSpeed,
+      phase: spec.phase,
+    });
+  }
+
+  const rooftopStormVioletLight = new THREE.PointLight(0x6945b8, 1.25, 26, 1.35);
+  rooftopStormVioletLight.position.set(0, 10.8, 9.0);
+  rooftopGroup.add(rooftopStormVioletLight);
+
   // -------------------------------------------------------------------------
   // Rooftop Water Tower + Mara's Echo (act5_mara_echo)
   // -------------------------------------------------------------------------
@@ -1513,26 +1654,84 @@ export function buildAct5Scene(): SceneBuilderResult {
   backdropGroup.add(lighthouse);
   const lighthouseBeamPivot = lighthouse.getObjectByName('beamPivot') ?? null;
 
-  // Distant Pinehaven roof silhouettes & warm harbor lamps below the parapet
+  // Distant Pinehaven roof silhouettes & tiny amber/cyan harbor lights below the parapet
   const silhouetteMat = new THREE.MeshStandardMaterial({
     color: 0x161926,
     roughness: 0.92,
   });
-  const windowGlowMat = createEmissiveGlowMaterial(0xffb76b, 1.55);
-  windowGlowMat.fog = true;
+
+  const harborWindowBuckets: HarborWindowBucket[] = [
+    {
+      material: createEmissiveGlowMaterial(0xffb657, 1.45),
+      baseIntensity: 1.45,
+      speed: 1.35,
+      phase: 0.2,
+      amp: 0.22,
+    },
+    {
+      material: createEmissiveGlowMaterial(0xffd27f, 1.6),
+      baseIntensity: 1.6,
+      speed: 1.75,
+      phase: 1.4,
+      amp: 0.26,
+    },
+    {
+      material: createEmissiveGlowMaterial(0xff943e, 1.35),
+      baseIntensity: 1.35,
+      speed: 1.15,
+      phase: 2.7,
+      amp: 0.2,
+    },
+    {
+      material: createEmissiveGlowMaterial(0x4ce4ff, 1.5),
+      baseIntensity: 1.5,
+      speed: 1.9,
+      phase: 0.9,
+      amp: 0.28,
+    },
+    {
+      material: createEmissiveGlowMaterial(0x7af5ea, 1.4),
+      baseIntensity: 1.4,
+      speed: 1.55,
+      phase: 3.6,
+      amp: 0.24,
+    },
+  ];
+  for (const wb of harborWindowBuckets) {
+    wb.material.fog = true;
+  }
+
+  const tinyWindowGeo = new THREE.PlaneGeometry(0.24, 0.34);
+  const wideWindowGeo = new THREE.PlaneGeometry(0.42, 0.28);
+  const harborLampGeo = new THREE.SphereGeometry(0.16, 8, 6);
+
   const harborBuildings: [number, number, number, number, number][] = [
+    [-34, 33, 6.2, 5.8, 4.5],
+    [-28, 25, 5.4, 6.6, 4.2],
     [-24, 29, 6.0, 6.2, 4.4],
     [-12, 24, 5.5, 7.5, 4.5],
     [-4, 27, 6.2, 6.0, 4.2],
     [5, 25, 5.8, 7.0, 4.8],
     [13, 28, 6.4, 8.2, 5.0],
     [23, 30, 5.8, 6.4, 4.4],
+    [30, 26, 5.6, 6.9, 4.3],
+    [36, 34, 6.4, 5.6, 4.6],
     [-16, 33, 4.8, 5.5, 4.0],
     [11, 35, 5.2, 5.8, 4.0],
     [-2, 38, 6.6, 5.2, 4.6],
     [20, 40, 5.4, 5.0, 4.2],
+    [-26, 41, 6.0, 4.8, 4.2],
+    [29, 42, 5.8, 4.9, 4.4],
   ];
-  for (const [bx, bz, bw, bh, bd] of harborBuildings) {
+
+  let harborSeed = 42817;
+  const harborRand = (): number => {
+    harborSeed = (harborSeed * 1664525 + 1013904223) >>> 0;
+    return harborSeed / 4294967296;
+  };
+
+  for (let bi = 0; bi < harborBuildings.length; bi++) {
+    const [bx, bz, bw, bh, bd] = harborBuildings[bi];
     addBoxMesh(
       backdropGroup,
       bw,
@@ -1545,14 +1744,70 @@ export function buildAct5Scene(): SceneBuilderResult {
       false,
       false,
     );
-    for (const rowFrac of [0.46, 0.72]) {
-      const win = new THREE.Mesh(
-        new THREE.PlaneGeometry(bw * 0.48, 0.32),
-        windowGlowMat,
+
+    // Occasional stepped rooftop penthouse / dormer silhouette below the parapet
+    if (bi % 3 === 0) {
+      const capH = 0.85 + (bi % 2) * 0.45;
+      addBoxMesh(
+        backdropGroup,
+        bw * 0.44,
+        capH,
+        bd * 0.46,
+        silhouetteMat,
+        bx + (bi % 2 === 0 ? -0.45 : 0.45),
+        -11.0 + bh + capH * 0.5,
+        bz,
+        false,
+        false,
       );
-      win.position.set(bx, -11.0 + bh * rowFrac, bz - bd * 0.5 - 0.04);
-      win.rotation.y = Math.PI;
-      backdropGroup.add(win);
+    }
+
+    // Tiny amber & cyan window grids across the facade facing the rooftop
+    const cols = Math.max(3, Math.floor((bw - 0.8) / 0.88));
+    const rows = Math.max(2, Math.floor((bh - 1.2) / 1.12));
+    const startX = bx - ((cols - 1) * 0.82) * 0.5;
+    const baseWinY = -11.0 + 1.15;
+    const facadeZ = bz - bd * 0.5 - 0.04;
+
+    for (let r = 0; r < rows; r++) {
+      const wy = baseWinY + r * 1.04;
+      for (let c = 0; c < cols; c++) {
+        if (harborRand() < 0.36) continue;
+        const wx = startX + c * 0.82 + (harborRand() - 0.5) * 0.06;
+        // Favor warm amber town windows (~68%) mixed with cool cyan harbor windows (~32%)
+        const pick = harborRand();
+        const bucketIdx =
+          pick < 0.26 ? 0 : pick < 0.5 ? 1 : pick < 0.68 ? 2 : pick < 0.85 ? 3 : 4;
+        const winGeo = r === 0 && harborRand() > 0.55 ? wideWindowGeo : tinyWindowGeo;
+        const win = new THREE.Mesh(winGeo, harborWindowBuckets[bucketIdx].material);
+        win.position.set(wx, wy, facadeZ);
+        win.rotation.y = Math.PI;
+        backdropGroup.add(win);
+      }
+    }
+
+    // Inward-facing side windows on wide flanking buildings so parapet views feel full
+    if (Math.abs(bx) >= 16) {
+      const sideSign = bx > 0 ? -1 : 1;
+      const sideX = bx + sideSign * (bw * 0.5 + 0.04);
+      const sideRotY = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const sideCols = Math.max(2, Math.floor((bd - 0.8) / 1.05));
+      const startSideZ = bz - ((sideCols - 1) * 0.96) * 0.5;
+      for (let r = 0; r < rows; r++) {
+        const wy = baseWinY + r * 1.04;
+        for (let sc = 0; sc < sideCols; sc++) {
+          if (harborRand() < 0.44) continue;
+          const pick = harborRand();
+          const bucketIdx = pick < 0.64 ? (sc % 3) : 3 + (r % 2);
+          const win = new THREE.Mesh(
+            tinyWindowGeo,
+            harborWindowBuckets[bucketIdx].material,
+          );
+          win.position.set(sideX, wy, startSideZ + sc * 0.96);
+          win.rotation.y = sideRotY;
+          backdropGroup.add(win);
+        }
+      }
     }
   }
 
@@ -1567,15 +1822,23 @@ export function buildAct5Scene(): SceneBuilderResult {
     ridge.scale.set(1.4, 1, 0.8);
     backdropGroup.add(ridge);
   }
-  const harborLampSpecs: [number, number, number][] = [
-    [-19, -9.8, 22],
-    [-8, -9.8, 21.5],
-    [2, -9.8, 22],
-    [9, -9.8, 21.5],
-    [18, -9.8, 22.5],
+  const harborLampSpecs: [number, number, number, number][] = [
+    [-26, -9.85, 22.8, 0],
+    [-19, -9.8, 22.0, 3],
+    [-13, -9.85, 21.4, 1],
+    [-8, -9.8, 21.5, 0],
+    [-3, -9.75, 22.2, 4],
+    [2, -9.8, 22.0, 1],
+    [9, -9.8, 21.5, 3],
+    [14, -9.85, 22.4, 2],
+    [18, -9.8, 22.5, 0],
+    [25, -9.85, 23.0, 4],
   ];
-  for (const [lx, ly, lz] of harborLampSpecs) {
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), windowGlowMat);
+  for (const [lx, ly, lz, bucketIdx] of harborLampSpecs) {
+    const dot = new THREE.Mesh(
+      harborLampGeo,
+      harborWindowBuckets[bucketIdx].material,
+    );
     dot.position.set(lx, ly, lz);
     backdropGroup.add(dot);
   }
@@ -1700,6 +1963,8 @@ export function buildAct5Scene(): SceneBuilderResult {
 
     // Elena's sunlit island warms after visiting her
     elenaSunLight.intensity = elenaVisited ? 3.55 : 2.95;
+    elenaAmberDeckLight.intensity = elenaVisited ? 1.28 : 1.05;
+    elenaAmberHaloLight.intensity = elenaVisited ? 1.12 : 0.9;
     sunPoolMat.opacity = elenaVisited ? 0.32 : 0.22;
 
     // Mara's echo solidifies slightly after hearing her transmission
@@ -1784,6 +2049,14 @@ export function buildAct5Scene(): SceneBuilderResult {
       (elenaVisited ? 3.55 : 2.95) +
       smoothedBeat * 0.95 +
       Math.sin(elapsed * 1.6) * 0.12;
+    elenaAmberDeckLight.intensity =
+      (elenaVisited ? 1.28 : 1.05) +
+      Math.sin(elapsed * 2.0 + 0.6) * 0.08 +
+      smoothedBeat * 0.32;
+    elenaAmberHaloLight.intensity =
+      (elenaVisited ? 1.12 : 0.9) +
+      Math.sin(elapsed * 1.7 + 2.1) * 0.07 +
+      smoothedBeat * 0.26;
     sunPoolMat.opacity =
       (elenaVisited ? 0.32 : 0.22) + smoothedBeat * 0.11;
     if (elenaGodRayMat.uniforms?.uOpacity) {
@@ -1889,6 +2162,27 @@ export function buildAct5Scene(): SceneBuilderResult {
     }
     stormLightningLight.intensity = lightningIntensity * 3.4;
     lightningBoltMat.opacity = lightningIntensity * 0.92;
+
+    // Bruised indigo/violet storm clouds drift overhead & catch lightning flashes
+    for (const sc of stormCloudClusters) {
+      sc.group.position.x =
+        sc.baseX + Math.sin(elapsed * sc.driftSpeed + sc.phase) * sc.driftAmp;
+      sc.group.position.y =
+        sc.baseY + Math.cos(elapsed * sc.driftSpeed * 0.8 + sc.phase) * 0.18;
+    }
+    cloudIndigoMat.emissiveIntensity = 0.45 + lightningIntensity * 0.55;
+    cloudVioletMat.emissiveIntensity = 0.52 + lightningIntensity * 0.65;
+    cloudVeilMat.emissiveIntensity = 0.42 + lightningIntensity * 0.48;
+    rooftopStormVioletLight.intensity =
+      1.25 + Math.sin(elapsed * 0.7) * 0.1 + lightningIntensity * 0.95;
+
+    // Gentle asynchronous shimmer across distant Pinehaven harbor windows
+    for (const wb of harborWindowBuckets) {
+      wb.material.emissiveIntensity =
+        wb.baseIntensity +
+        Math.sin(elapsed * wb.speed + wb.phase) * wb.amp +
+        Math.sin(elapsed * (wb.speed * 2.3) + wb.phase * 1.7) * (wb.amp * 0.4);
+    }
   };
 
   const momentOfCalmCamera = (t: number): { position: Vec3; lookAt: Vec3 } => {
@@ -1932,6 +2226,12 @@ export function buildAct5Scene(): SceneBuilderResult {
     const materials = new Set<THREE.Material>();
 
     group.traverse((obj) => {
+      if (obj instanceof THREE.Light) {
+        obj.dispose();
+      }
+      if (obj instanceof THREE.InstancedMesh) {
+        obj.dispose();
+      }
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.LineSegments) {
         if (obj.geometry) {
           geometries.add(obj.geometry);
@@ -1967,6 +2267,8 @@ export function buildAct5Scene(): SceneBuilderResult {
       geom.dispose();
     }
 
+    stormCloudClusters.length = 0;
+    harborWindowBuckets.length = 0;
     sharedTextures.clear();
     customTextures.length = 0;
   };

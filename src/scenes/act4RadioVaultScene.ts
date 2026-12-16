@@ -487,8 +487,12 @@ export function buildAct4Scene(): SceneBuilderResult {
     emissive: 0x45060e,
     emissiveIntensity: 0.6,
     transparent: true,
-    opacity: 0.36,
-    roughness: 0.14,
+    opacity: 0.34,
+    roughness: 0.06,
+    metalness: 0.16,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    reflectivity: 0.92,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -571,16 +575,82 @@ export function buildAct4Scene(): SceneBuilderResult {
   divNorthUpper.position.set(1.0, 2.875, -3.225);
   group.add(divNorthUpper);
 
-  // Frame posts around the interior red-glass darkroom observation window (Z: -3.9..-1.9)
+  // Frame posts & crisp glass partition reflection frame around the interior red-glass darkroom window (Z: -4.22..-1.88)
   for (const wz of [-4.45, -1.65]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.35, 0.45), steelMat);
     post.position.set(1.0, 1.7, wz);
     group.add(post);
   }
+  const partitionFrameGroup = new THREE.Group();
+  partitionFrameGroup.name = 'BroadcastDarkroomGlassFrame';
+  group.add(partitionFrameGroup);
+
+  const partitionTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xaab4c2,
+    roughness: 0.22,
+    metalness: 0.86,
+  });
+
+  // Outer perimeter steel casing & central vertical mullion
+  for (const [py, ph, pz, pd] of [
+    [1.05, 0.07, -3.05, 2.42],
+    [2.35, 0.07, -3.05, 2.42],
+  ] as [number, number, number, number][]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.36, ph, pd), steelMat);
+    rail.position.set(1.0, py, pz);
+    partitionFrameGroup.add(rail);
+
+    for (const faceX of [0.818, 1.182]) {
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(0.014, 0.022, pd),
+        partitionTrimMat,
+      );
+      trim.position.set(faceX, py, pz);
+      partitionFrameGroup.add(trim);
+    }
+  }
+  for (const [pz, pw] of [
+    [-4.21, 0.06],
+    [-3.05, 0.055],
+    [-1.89, 0.06],
+  ] as [number, number][]) {
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.26, pw), steelMat);
+    mullion.position.set(1.0, 1.7, pz);
+    partitionFrameGroup.add(mullion);
+
+    for (const faceX of [0.826, 1.174]) {
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(0.012, 1.24, 0.018),
+        partitionTrimMat,
+      );
+      trim.position.set(faceX, 1.7, pz);
+      partitionFrameGroup.add(trim);
+    }
+  }
+
   const obsRedGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 1.3), redGlassMat);
   obsRedGlass.rotation.y = Math.PI / 2;
   obsRedGlass.position.set(1.0, 1.7, -3.05);
-  group.add(obsRedGlass);
+  partitionFrameGroup.add(obsRedGlass);
+
+  // Crisp specular glass reflection highlight strips visible from both studio & darkroom
+  const obsGlassSheenMat = new THREE.MeshBasicMaterial({
+    color: 0xffcdd6,
+    transparent: true,
+    opacity: 0.09,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (const [sx, sz, rotX] of [
+    [0.985, -3.62, 0.34],
+    [1.015, -2.48, 0.34],
+  ] as [number, number, number][]) {
+    const sheen = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 1.18), obsGlassSheenMat);
+    sheen.rotation.set(rotX, Math.PI / 2, 0);
+    sheen.position.set(sx, 1.7, sz);
+    partitionFrameGroup.add(sheen);
+  }
 
   // South segment of dividing wall (Z: 1.85..5.0)
   const divSouth = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.4, 3.15), studioWallMat);
@@ -989,22 +1059,46 @@ export function buildAct4Scene(): SceneBuilderResult {
   sinkBasin.position.y = 0.88;
   sinkGroup.add(sinkBasin);
 
-  // Three developing chemical trays (developer, stop bath, fixer)
+  // Three developing chemical trays (developer, stop bath, fixer) with subtle red-lit glow
   const trayLiquidMat = new THREE.MeshPhysicalMaterial({
-    color: 0x26060b,
-    roughness: 0.08,
-    metalness: 0.12,
-    clearcoat: 0.9,
+    color: 0x3b0810,
+    emissive: new THREE.Color(0x9e1226),
+    emissiveIntensity: 0.52,
+    roughness: 0.06,
+    metalness: 0.14,
+    clearcoat: 0.96,
+    clearcoatRoughness: 0.06,
+  });
+  const trayGlowRimMat = createEmissiveGlowMaterial(0xff243c, 0.72);
+  const trayPrintMat = new THREE.MeshStandardMaterial({
+    color: 0xe8d0cc,
+    emissive: 0x4f0a14,
+    emissiveIntensity: 0.35,
+    roughness: 0.32,
   });
   for (let t = -1; t <= 1; t++) {
     const tray = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.48), stainlessMat);
     tray.position.set(t * 0.86, 0.95, 0.02);
     sinkGroup.add(tray);
 
+    const glowInset = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.012, 0.44), trayGlowRimMat);
+    glowInset.position.set(t * 0.86, 0.974, 0.02);
+    sinkGroup.add(glowInset);
+
     const bath = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.42), trayLiquidMat);
     bath.position.set(t * 0.86, 0.985, 0.02);
     sinkGroup.add(bath);
+
+    if (t <= 0) {
+      const print = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.005, 0.18), trayPrintMat);
+      print.position.set(t * 0.86 + t * 0.04, 0.994, 0.03);
+      print.rotation.y = t === -1 ? 0.18 : -0.14;
+      sinkGroup.add(print);
+    }
   }
+  const trayGlowLight = new THREE.PointLight(0xff243c, 0.85, 2.8, 1.8);
+  trayGlowLight.position.set(0, 1.18, 0.08);
+  sinkGroup.add(trayGlowLight);
 
   // Hanging red-safelit photo lines above the chemical sink
   const photoLineA = createDarkroomPhotoLine();
@@ -1383,6 +1477,9 @@ export function buildAct4Scene(): SceneBuilderResult {
   };
 
   const colliders: AABB[] = [
+    // Perimeter booth/darkroom walls for WASM spring-arm camera occlusion (outside walkable bounds)
+    { minX: -8.24, maxX: -7.88, minZ: -5.25, maxZ: 5.15 }, // West studio glass wall
+    { minX: -8.24, maxX: 11.2, minZ: -5.25, maxZ: -4.87 }, // North studio & darkroom bulkhead wall
     // Mixing console + Studer rack
     { minX: -3.65, maxX: -0.7, minZ: -2.75, maxZ: -1.72 },
     // Sloane's studio desk & chair
@@ -1391,9 +1488,9 @@ export function buildAct4Scene(): SceneBuilderResult {
     { minX: -7.35, maxX: -6.22, minZ: -3.98, maxZ: -2.92 },
     // Rooftop stairwell frame
     { minX: -0.78, maxX: 0.78, minZ: -4.95, maxZ: -4.32 },
-    // Studio-to-Darkroom dividing wall (wide open doorway Z: -1.45..1.85)
-    { minX: 0.84, maxX: 1.18, minZ: -5.0, maxZ: -1.45 },
-    { minX: 0.84, maxX: 1.18, minZ: 1.85, maxZ: 5.0 },
+    // Studio-to-Darkroom dividing wall (wide open doorway Z: -1.45..1.85 unobstructed for walking)
+    { minX: 0.84, maxX: 1.18, minZ: -5.25, maxZ: -1.45 },
+    { minX: 0.84, maxX: 1.18, minZ: 1.85, maxZ: 5.25 },
     // Darkroom chemical sink
     { minX: 2.15, maxX: 5.45, minZ: -4.85, maxZ: -3.72 },
     // Tall master tape racks (north-east & south-east)
@@ -1404,7 +1501,7 @@ export function buildAct4Scene(): SceneBuilderResult {
     // Julian Cross standing guard
     { minX: 5.95, maxX: 6.65, minZ: 0.05, maxZ: 0.75 },
     // Steel Vinyl Vault wall & chamber threshold
-    { minX: 9.35, maxX: 11.2, minZ: -5.0, maxZ: 5.0 },
+    { minX: 9.35, maxX: 11.2, minZ: -5.25, maxZ: 5.25 },
   ];
 
   // ---------------------------------------------------------------------------
@@ -1622,6 +1719,8 @@ export function buildAct4Scene(): SceneBuilderResult {
     sloaneDeskSpot.intensity = 3.2 + Math.sin(elapsed * 2.3) * 0.1;
     doorBleedLight.intensity = 1.2 + Math.sin(elapsed * 2.4 + 0.7) * 0.12;
     industrialBulbMat.emissiveIntensity = 1.75 + Math.sin(elapsed * 2.1) * 0.2;
+    trayGlowLight.intensity = 0.85 + Math.sin(elapsed * 2.2 + 0.5) * 0.09;
+    trayLiquidMat.emissiveIntensity = 0.48 + Math.sin(elapsed * 2.2 + 0.5) * 0.06;
 
     if (isVaultOpen && !hasMaster) {
       vaultInteriorLight.intensity = 2.4 + Math.sin(elapsed * 2.6) * 0.25;
@@ -1710,6 +1809,10 @@ export function buildAct4Scene(): SceneBuilderResult {
     const materials = new Set<THREE.Material>();
 
     group.traverse((obj) => {
+      if (obj instanceof THREE.Light) {
+        obj.dispose();
+        return;
+      }
       if (obj instanceof THREE.Mesh) {
         geometries.add(obj.geometry);
         if (Array.isArray(obj.material)) {

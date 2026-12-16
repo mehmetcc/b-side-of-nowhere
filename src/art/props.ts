@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { cloneGlbNormalized, loadRawGlb } from './modelLoader';
 
 const propGlbCache = new Map<string, Promise<THREE.Group | null>>();
 let propGltfLoader: GLTFLoader | null = null;
@@ -38,6 +39,12 @@ function cloneTreeNormalized(
 ): THREE.Group {
   const wrapper = new THREE.Group();
   const instance = template.clone(true);
+  instance.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      // Clone geometry per instance so scene.dispose() never corrupts propGlbCache
+      node.geometry = node.geometry.clone();
+    }
+  });
   instance.rotation.y = rotationY;
   wrapper.add(instance);
   wrapper.updateMatrixWorld(true);
@@ -102,6 +109,87 @@ function enableShadows(root: THREE.Object3D): void {
       obj.receiveShadow = !isAdditiveOrGlow;
     }
   });
+}
+
+function prepareGlbPropInstance(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    // Clone geometry & material per instance so scene.dispose() never corrupts cached templates
+    node.geometry = node.geometry.clone();
+    let hasTransparentMat = false;
+    const enhanceMaterial = (mat: THREE.Material): THREE.Material => {
+      const cloned = mat.clone();
+      if (cloned.transparent) {
+        hasTransparentMat = true;
+      }
+      if (cloned instanceof THREE.MeshStandardMaterial) {
+        const isGlossOrMetal =
+          cloned.metalness > 0.6 ||
+          cloned.name.includes('Chrome') ||
+          cloned.name.includes('Alu') ||
+          cloned.name.includes('Sunburst') ||
+          cloned.name.includes('Vinyl');
+        cloned.envMapIntensity = Math.max(cloned.envMapIntensity ?? 1, isGlossOrMetal ? 1.25 : 1.12);
+      }
+      return cloned;
+    };
+
+    node.material = Array.isArray(node.material)
+      ? node.material.map(enhanceMaterial)
+      : enhanceMaterial(node.material);
+    node.castShadow = !hasTransparentMat;
+    node.receiveShadow = true;
+  });
+}
+
+interface PropDisposeTracker {
+  isDisposed: () => boolean;
+  cleanup: () => void;
+}
+
+/**
+ * Tracks whether a procedural prop group (or its fallback meshes) has been torn down
+ * by a scene `dispose()` or `clear()` before an async GLB load finishes.
+ */
+function attachPropDisposeTracker(
+  group: THREE.Group,
+  fallbackGroup: THREE.Group,
+): PropDisposeTracker {
+  let disposed = false;
+  group.userData._disposed = false;
+  group.userData.markDisposed = () => {
+    disposed = true;
+    group.userData._disposed = true;
+  };
+
+  let sentinelGeo: THREE.BufferGeometry | null = null;
+  fallbackGroup.traverse((obj) => {
+    if (!sentinelGeo && obj instanceof THREE.Mesh && obj.geometry) {
+      sentinelGeo = obj.geometry;
+    }
+  });
+
+  const onSentinelDispose = (): void => {
+    disposed = true;
+    group.userData._disposed = true;
+    if (sentinelGeo) {
+      sentinelGeo.removeEventListener('dispose', onSentinelDispose);
+    }
+  };
+  if (sentinelGeo) {
+    (sentinelGeo as THREE.BufferGeometry).addEventListener('dispose', onSentinelDispose);
+  }
+
+  return {
+    isDisposed: () =>
+      disposed || group.userData._disposed === true || fallbackGroup.parent === null,
+    cleanup: () => {
+      if (sentinelGeo) {
+        sentinelGeo.removeEventListener('dispose', onSentinelDispose);
+        sentinelGeo = null;
+      }
+    },
+  };
 }
 
 function createVinylDiscMesh(labelColor: number, accentColor: number): THREE.Group {
@@ -456,6 +544,10 @@ export function createTurntable(withVinyl = true): THREE.Group {
   const group = new THREE.Group();
   group.name = 'Turntable';
 
+  const fallbackGroup = new THREE.Group();
+  fallbackGroup.name = 'TurntableFallback';
+  group.add(fallbackGroup);
+
   const walnutMat = new THREE.MeshStandardMaterial({ color: 0x613a24, roughness: 0.62, metalness: 0.06 });
   const brushedMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.45, metalness: 0.65 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdce2e8, roughness: 0.18, metalness: 0.9 });
@@ -469,46 +561,51 @@ export function createTurntable(withVinyl = true): THREE.Group {
   ] as [number, number][]) {
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.016, 12), brushedMat);
     foot.position.set(fx, 0.008, fz);
-    group.add(foot);
+    fallbackGroup.add(foot);
   }
 
   // Wooden plinth
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.072, 0.36), walnutMat);
   plinth.position.y = 0.052;
-  group.add(plinth);
+  fallbackGroup.add(plinth);
 
   const topPlate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.008, 0.32), brushedMat);
   topPlate.position.y = 0.092;
-  group.add(topPlate);
+  fallbackGroup.add(topPlate);
 
-  // Spinning platter sub-group named 'platter'
+  // Spinning platter sub-group named 'platter' kept directly on group so callers
+  // capturing getObjectByName('platter') animate both the fallback and GLB platters.
   const platter = new THREE.Group();
   platter.name = 'platter';
   platter.position.set(-0.045, 0.1, 0);
   group.add(platter);
 
+  const fallbackPlatterVisuals = new THREE.Group();
+  fallbackPlatterVisuals.name = 'TurntableFallbackPlatter';
+  platter.add(fallbackPlatterVisuals);
+
   const aluminumPlatter = new THREE.Mesh(new THREE.CylinderGeometry(0.154, 0.156, 0.016, 32), chromeMat);
-  platter.add(aluminumPlatter);
+  fallbackPlatterVisuals.add(aluminumPlatter);
 
   const mat = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.92 });
   const rubberMat = new THREE.Mesh(new THREE.CylinderGeometry(0.149, 0.149, 0.004, 28), mat);
   rubberMat.position.y = 0.01;
-  platter.add(rubberMat);
+  fallbackPlatterVisuals.add(rubberMat);
 
   const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.024, 8), chromeMat);
   spindle.position.y = 0.016;
-  platter.add(spindle);
+  fallbackPlatterVisuals.add(spindle);
 
   if (withVinyl) {
     const vinyl = createVinylDiscMesh(0xc9633c, 0xf2d091);
     vinyl.position.y = 0.014;
-    platter.add(vinyl);
+    fallbackPlatterVisuals.add(vinyl);
   }
 
   // Tonearm assembly
   const tonearmBase = new THREE.Group();
   tonearmBase.position.set(0.155, 0.102, -0.095);
-  group.add(tonearmBase);
+  fallbackGroup.add(tonearmBase);
 
   const gimbal = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.024, 16), chromeMat);
   tonearmBase.add(gimbal);
@@ -532,14 +629,14 @@ export function createTurntable(withVinyl = true): THREE.Group {
   // Pitch slider & power LED
   const sliderTrack = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.004, 0.09), chromeMat);
   sliderTrack.position.set(0.165, 0.098, 0.08);
-  group.add(sliderTrack);
+  fallbackGroup.add(sliderTrack);
 
   const powerLed = new THREE.Mesh(
     new THREE.SphereGeometry(0.006, 8, 8),
     new THREE.MeshStandardMaterial({ color: 0xff6238, emissive: 0xff4518, emissiveIntensity: 1.5 })
   );
   powerLed.position.set(-0.185, 0.098, 0.13);
-  group.add(powerLed);
+  fallbackGroup.add(powerLed);
 
   // Hinged smoked-acrylic dust cover angled open
   const coverMat = new THREE.MeshPhysicalMaterial({
@@ -553,7 +650,7 @@ export function createTurntable(withVinyl = true): THREE.Group {
   const dustCoverPivot = new THREE.Group();
   dustCoverPivot.position.set(0, 0.09, -0.175);
   dustCoverPivot.rotation.x = -0.68;
-  group.add(dustCoverPivot);
+  fallbackGroup.add(dustCoverPivot);
 
   const coverTop = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.008, 0.34), coverMat);
   coverTop.position.set(0, 0.055, 0.17);
@@ -566,6 +663,68 @@ export function createTurntable(withVinyl = true): THREE.Group {
   }
 
   enableShadows(group);
+
+  const disposeTracker = attachPropDisposeTracker(group, fallbackGroup);
+
+  void loadRawGlb('./models/prop_turntable.glb').then((asset) => {
+    const isDisposed = disposeTracker.isDisposed();
+    disposeTracker.cleanup();
+    if (isDisposed || !asset) return;
+
+    const glbTurntable = cloneGlbNormalized(asset, {
+      targetLength: 0.45,
+      rotationY: 0,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    glbTurntable.name = 'TurntableGlb';
+    prepareGlbPropInstance(glbTurntable);
+
+    if (!withVinyl) {
+      const vinylNode = glbTurntable.getObjectByName('Turntable_VinylLP');
+      if (vinylNode) vinylNode.visible = false;
+    }
+
+    glbTurntable.updateMatrixWorld(true);
+    const glbPlatterMesh = glbTurntable.getObjectByName('Turntable_Platter');
+    const platterCenter = new THREE.Vector3(-0.045, 0.09, -0.004);
+    if (glbPlatterMesh) {
+      const platterBox = new THREE.Box3().setFromObject(glbPlatterMesh);
+      if (!platterBox.isEmpty()) {
+        platterBox.getCenter(platterCenter);
+      }
+    }
+
+    fallbackGroup.visible = false;
+    fallbackPlatterVisuals.visible = false;
+
+    const savedRotY = platter.rotation.y;
+    platter.rotation.y = 0;
+    platter.position.set(platterCenter.x, 0.09, platterCenter.z);
+
+    group.add(glbTurntable);
+    let root: THREE.Object3D = group;
+    while (root.parent) root = root.parent;
+    root.updateMatrixWorld(true);
+
+    const spinningPartNames = [
+      'Turntable_Platter',
+      'Turntable_PlatterMat',
+      'Turntable_Spindle',
+      'Turntable_StrobeBand',
+      'Turntable_StrobeDots',
+      'Turntable_VinylLP',
+    ];
+    for (const partName of spinningPartNames) {
+      const part = glbTurntable.getObjectByName(partName);
+      if (part) {
+        platter.attach(part);
+      }
+    }
+
+    platter.rotation.y = savedRotY;
+  });
+
   return group;
 }
 
@@ -980,6 +1139,10 @@ export function createElectricGuitar(bodyColor = 0xc94a38): THREE.Group {
   const group = new THREE.Group();
   group.name = 'ElectricGuitar';
 
+  const fallbackGroup = new THREE.Group();
+  fallbackGroup.name = 'ElectricGuitarFallback';
+  group.add(fallbackGroup);
+
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: bodyColor,
     roughness: 0.25,
@@ -1015,62 +1178,62 @@ export function createElectricGuitar(bodyColor = 0xc94a38): THREE.Group {
   });
   bodyGeo.translate(0, 0, -0.019);
   const body = new THREE.Mesh(bodyGeo, bodyMat);
-  group.add(body);
+  fallbackGroup.add(body);
 
   // Pickguard overlay
   const pg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.005), pickguardMat);
   pg.position.set(0.015, 0.31, 0.026);
   pg.rotation.z = -0.1;
-  group.add(pg);
+  fallbackGroup.add(pg);
 
   // Chrome control plate & bridge/tremolo
   const ctrlPlate = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.14, 0.006), chromeMat);
   ctrlPlate.position.set(0.095, 0.18, 0.028);
   ctrlPlate.rotation.z = 0.22;
-  group.add(ctrlPlate);
+  fallbackGroup.add(ctrlPlate);
 
   const tremolo = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.008), chromeMat);
   tremolo.position.set(0, 0.11, 0.027);
-  group.add(tremolo);
+  fallbackGroup.add(tremolo);
 
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.014, 0.014), chromeMat);
   bridge.position.set(0, 0.21, 0.03);
-  group.add(bridge);
+  fallbackGroup.add(bridge);
 
   // Two offset single-coil pickups
   for (const py of [0.26, 0.36]) {
     const pickup = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.026, 0.014), pickupMat);
     pickup.position.set(0, py, 0.03);
-    group.add(pickup);
+    fallbackGroup.add(pickup);
   }
 
   // Maple neck & rosewood fretboard
   const neck = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.48, 0.018), mapleMat);
   neck.position.set(0, 0.69, 0.008);
-  group.add(neck);
+  fallbackGroup.add(neck);
 
   const fretboard = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.49, 0.006), rosewoodMat);
   fretboard.position.set(0, 0.68, 0.02);
-  group.add(fretboard);
+  fallbackGroup.add(fretboard);
 
   // Fret wires
   for (let f = 0; f < 14; f++) {
     const fret = new THREE.Mesh(new THREE.BoxGeometry(0.043, 0.002, 0.002), chromeMat);
     fret.position.set(0, 0.46 + f * 0.032, 0.024);
-    group.add(fret);
+    fallbackGroup.add(fret);
   }
 
   // Offset headstock + 6 chrome tuners
   const headstock = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.16, 0.016), mapleMat);
   headstock.position.set(0.012, 1.0, 0.004);
   headstock.rotation.z = -0.06;
-  group.add(headstock);
+  fallbackGroup.add(headstock);
 
   for (let t = 0; t < 6; t++) {
     const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.02, 8), chromeMat);
     peg.rotation.z = Math.PI / 2;
     peg.position.set(-0.035, 0.94 + t * 0.022, 0.004);
-    group.add(peg);
+    fallbackGroup.add(peg);
   }
 
   // 6 metallic strings
@@ -1078,10 +1241,31 @@ export function createElectricGuitar(bodyColor = 0xc94a38): THREE.Group {
     const sx = -0.016 + s * 0.0064;
     const str = new THREE.Mesh(new THREE.CylinderGeometry(0.0008, 0.0008, 0.73, 4), chromeMat);
     str.position.set(sx, 0.575, 0.029);
-    group.add(str);
+    fallbackGroup.add(str);
   }
 
   enableShadows(group);
+
+  const disposeTracker = attachPropDisposeTracker(group, fallbackGroup);
+
+  void loadRawGlb('./models/prop_electric_guitar.glb').then((asset) => {
+    const isDisposed = disposeTracker.isDisposed();
+    disposeTracker.cleanup();
+    if (isDisposed || !asset) return;
+
+    const glbGuitar = cloneGlbNormalized(asset, {
+      targetHeight: 1.05,
+      rotationY: 0,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    glbGuitar.name = 'ElectricGuitarGlb';
+    prepareGlbPropInstance(glbGuitar);
+
+    fallbackGroup.visible = false;
+    group.add(glbGuitar);
+  });
+
   return group;
 }
 
@@ -1320,8 +1504,12 @@ export function createAutumnTree(seed = 1): THREE.Group {
       ? './models/tree_autumn_1.glb'
       : './models/tree_autumn_2.glb';
 
+  const disposeTracker = attachPropDisposeTracker(group, fallbackGroup);
+
   void loadRawPropGlb(modelUrl).then((template) => {
-    if (!template) return;
+    const isDisposed = disposeTracker.isDisposed();
+    disposeTracker.cleanup();
+    if (isDisposed || !template) return;
 
     const treeModel = cloneTreeNormalized(template, 7.4, yawOffset);
     treeModel.traverse((node) => {
@@ -1834,6 +2022,10 @@ export function createTapeReelDeck(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'TapeReelDeck';
 
+  const fallbackGroup = new THREE.Group();
+  fallbackGroup.name = 'TapeReelDeckFallback';
+  group.add(fallbackGroup);
+
   const walnutMat = new THREE.MeshStandardMaterial({ color: 0x5d3924, roughness: 0.65 });
   const brushedAlumMat = new THREE.MeshStandardMaterial({ color: 0xbec4ca, roughness: 0.32, metalness: 0.78 });
   const darkPanelMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.56, metalness: 0.35 });
@@ -1842,38 +2034,48 @@ export function createTapeReelDeck(): THREE.Group {
   // Cabinet angled slightly back for studio ergonomics, resting at y = 0
   const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.24), walnutMat);
   cabinet.position.y = 0.27;
-  group.add(cabinet);
+  fallbackGroup.add(cabinet);
 
   const face = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.49, 0.018), brushedAlumMat);
   face.position.set(0, 0.27, 0.118);
-  group.add(face);
+  fallbackGroup.add(face);
 
   const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.02), darkPanelMat);
   lowerPanel.position.set(0, 0.11, 0.122);
-  group.add(lowerPanel);
+  fallbackGroup.add(lowerPanel);
 
-  // Twin spinning 7-inch reels
+  // Twin spinning 7-inch reels kept directly on group so callers capturing
+  // getObjectByName('reelLeft'/'reelRight') animate both fallback and GLB reels.
+  const reelGroups: { reelLeft?: THREE.Group; reelRight?: THREE.Group } = {};
+  const fallbackReels: THREE.Group[] = [];
+
   for (const [rx, name, fill] of [
     [-0.105, 'reelLeft', 0.085],
     [0.105, 'reelRight', 0.068],
-  ] as [number, string, number][]) {
+  ] as [number, 'reelLeft' | 'reelRight', number][]) {
     const reel = new THREE.Group();
     reel.name = name;
     reel.position.set(rx, 0.38, 0.145);
     group.add(reel);
+    reelGroups[name] = reel;
+
+    const fallbackReelVisuals = new THREE.Group();
+    fallbackReelVisuals.name = `${name}Fallback`;
+    reel.add(fallbackReelVisuals);
+    fallbackReels.push(fallbackReelVisuals);
 
     const backFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.004, 24), brushedAlumMat);
     backFlange.rotation.x = Math.PI / 2;
     backFlange.position.z = -0.012;
-    reel.add(backFlange);
+    fallbackReelVisuals.add(backFlange);
 
     const tapeSpool = new THREE.Mesh(new THREE.CylinderGeometry(fill, fill, 0.016, 20), tapeMat);
     tapeSpool.rotation.x = Math.PI / 2;
-    reel.add(tapeSpool);
+    fallbackReelVisuals.add(tapeSpool);
 
     const frontFlange = new THREE.Mesh(new THREE.RingGeometry(0.028, 0.095, 24), brushedAlumMat);
     frontFlange.position.z = 0.012;
-    reel.add(frontFlange);
+    fallbackReelVisuals.add(frontFlange);
 
     // 3 spokes on front flange
     for (let s = 0; s < 3; s++) {
@@ -1881,24 +2083,24 @@ export function createTapeReelDeck(): THREE.Group {
       const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.06, 0.004), brushedAlumMat);
       spoke.position.set(Math.cos(ang) * 0.055, Math.sin(ang) * 0.055, 0.012);
       spoke.rotation.z = ang - Math.PI / 2;
-      reel.add(spoke);
+      fallbackReelVisuals.add(spoke);
     }
 
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.032, 12), brushedAlumMat);
     hub.rotation.x = Math.PI / 2;
-    reel.add(hub);
+    fallbackReelVisuals.add(hub);
   }
 
   // Headblock & tape path guides
   const headBlock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.03), brushedAlumMat);
   headBlock.position.set(0, 0.21, 0.135);
-  group.add(headBlock);
+  fallbackGroup.add(headBlock);
 
   for (const gx of [-0.14, 0.14]) {
     const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.024, 12), brushedAlumMat);
     roller.rotation.x = Math.PI / 2;
     roller.position.set(gx, 0.22, 0.135);
-    group.add(roller);
+    fallbackGroup.add(roller);
   }
 
   // Glowing amber VU meters on lower transport panel
@@ -1910,17 +2112,138 @@ export function createTapeReelDeck(): THREE.Group {
   for (const mx of [-0.08, 0.08]) {
     const meter = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.048, 0.008), meterMat);
     meter.position.set(mx, 0.13, 0.132);
-    group.add(meter);
+    fallbackGroup.add(meter);
   }
 
   // Transport buttons
   for (let b = 0; b < 5; b++) {
     const btn = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.022, 0.015), brushedAlumMat);
     btn.position.set(-0.08 + b * 0.04, 0.068, 0.134);
-    group.add(btn);
+    fallbackGroup.add(btn);
   }
 
   enableShadows(group);
+
+  const disposeTracker = attachPropDisposeTracker(group, fallbackGroup);
+
+  void loadRawGlb('./models/prop_four_track.glb').then((asset) => {
+    const isDisposed = disposeTracker.isDisposed();
+    disposeTracker.cleanup();
+    if (isDisposed || !asset) return;
+
+    const glbDeck = cloneGlbNormalized(asset, {
+      targetLength: 0.44,
+      rotationY: 0,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    glbDeck.name = 'FourTrackDeckGlb';
+    prepareGlbPropInstance(glbDeck);
+
+    // Compute cassette reel hub centers in glbDeck (= group) space before attaching
+    glbDeck.updateMatrixWorld(true);
+    const reelsNode = glbDeck.getObjectByName('FourTrack_CassetteReels');
+    const slopeNode = glbDeck.getObjectByName('FourTrack_DeckSlope');
+    const reelLeft = reelGroups.reelLeft;
+    const reelRight = reelGroups.reelRight;
+
+    if (reelsNode instanceof THREE.Mesh && reelLeft && reelRight) {
+      reelsNode.geometry.computeBoundingBox();
+      const bbox = reelsNode.geometry.boundingBox;
+      const posAttr = reelsNode.geometry.getAttribute('position');
+
+      if (bbox && posAttr && posAttr.count > 0) {
+        const midX = (bbox.min.x + bbox.max.x) * 0.5;
+        const leftBox = new THREE.Box3();
+        const rightBox = new THREE.Box3();
+        const tmp = new THREE.Vector3();
+
+        for (let i = 0; i < posAttr.count; i++) {
+          tmp.fromBufferAttribute(posAttr, i);
+          if (tmp.x < midX) {
+            leftBox.expandByPoint(tmp);
+          } else {
+            rightBox.expandByPoint(tmp);
+          }
+        }
+
+        const worldScale = new THREE.Vector3(1, 1, 1);
+        reelsNode.getWorldScale(worldScale);
+        const worldQuat = new THREE.Quaternion();
+        (slopeNode ?? reelsNode).getWorldQuaternion(worldQuat);
+        const slopeEuler = new THREE.Euler().setFromQuaternion(worldQuat, 'XYZ');
+
+        const spokeMat = new THREE.MeshStandardMaterial({
+          color: 0x1b1c1f,
+          roughness: 0.55,
+          metalness: 0.1,
+        });
+        const hubMat = Array.isArray(reelsNode.material)
+          ? reelsNode.material[0]
+          : reelsNode.material;
+
+        // Hide the static merged FourTrack_CassetteReels mesh and replace with
+        // individually spinning hubs inside reelLeft / reelRight aligned to the deck slope.
+        reelsNode.visible = false;
+
+        const pairs: Array<[THREE.Group, THREE.Box3]> = [
+          [reelLeft, leftBox],
+          [reelRight, rightBox],
+        ];
+        for (const [reelGroup, subBox] of pairs) {
+          if (subBox.isEmpty()) continue;
+          const localCenter = new THREE.Vector3();
+          const localSize = new THREE.Vector3();
+          subBox.getCenter(localCenter);
+          subBox.getSize(localSize);
+
+          const groupCenter = localCenter.clone().applyMatrix4(reelsNode.matrixWorld);
+          const savedRotZ = reelGroup.rotation.z;
+          reelGroup.position.copy(groupCenter);
+          reelGroup.rotation.order = 'XYZ';
+          reelGroup.rotation.set(-Math.PI / 2 + slopeEuler.x, 0, savedRotZ);
+
+          const radius = Math.max(localSize.x, localSize.z) * 0.5 * worldScale.x;
+          const height = Math.max(localSize.y * worldScale.y, 0.002);
+
+          const glbReelHub = new THREE.Group();
+          glbReelHub.name = `${reelGroup.name}GlbHub`;
+
+          if (hubMat) {
+            const hubMesh = new THREE.Mesh(
+              new THREE.CylinderGeometry(radius, radius, height, 18),
+              hubMat,
+            );
+            hubMesh.rotation.x = Math.PI / 2;
+            hubMesh.castShadow = true;
+            hubMesh.receiveShadow = true;
+            glbReelHub.add(hubMesh);
+          }
+
+          // Subtle 3-spoke dark cassette teeth flush on the top face for legible rotation
+          const topZ = height * 0.5 - 0.0001;
+          for (let s = 0; s < 3; s++) {
+            const spoke = new THREE.Mesh(
+              new THREE.BoxGeometry(radius * 1.65, radius * 0.24, 0.0003),
+              spokeMat,
+            );
+            spoke.position.z = topZ;
+            spoke.rotation.z = (s / 3) * Math.PI;
+            glbReelHub.add(spoke);
+          }
+
+          reelGroup.add(glbReelHub);
+        }
+      }
+    }
+
+    fallbackGroup.visible = false;
+    for (const fb of fallbackReels) {
+      fb.visible = false;
+    }
+    group.add(glbDeck);
+  });
+
   return group;
 }
 

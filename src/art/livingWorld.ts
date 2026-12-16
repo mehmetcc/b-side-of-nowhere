@@ -262,9 +262,9 @@ export function createClubCrowd(
     baseTorsoY: number;
     modelWrapper: THREE.Group | null;
     mixer: THREE.AnimationMixer | null;
-    primaryAction: THREE.AnimationAction | null;
-    sambaAction: THREE.AnimationAction | null;
-    isHvGirl: boolean;
+    idleAction: THREE.AnimationAction | null;
+    swayAction: THREE.AnimationAction | null;
+    isFemale: boolean;
     baseModelY: number;
     torsoBone: THREE.Object3D | null;
     neckBone: THREE.Object3D | null;
@@ -431,6 +431,7 @@ export function createClubCrowd(
     }
 
     group.add(root);
+    const isFemale = i % 2 === 1;
     const entry: CrowdRigEntry = {
       root,
       fallbackGroup,
@@ -444,19 +445,20 @@ export function createClubCrowd(
       baseTorsoY,
       modelWrapper: null,
       mixer: null,
-      primaryAction: null,
-      sambaAction: null,
-      isHvGirl: i % 2 === 1,
+      idleAction: null,
+      swayAction: null,
+      isFemale,
       baseModelY: 0,
       torsoBone: null,
       neckBone: null,
     };
     members.push(entry);
 
-    const targetHeight = 1.68 + rand() * 0.12;
-    const modelUrl = entry.isHvGirl
-      ? './models/char_hvgirl.glb'
-      : './models/char_cesium_man.glb';
+    const baseHeight = isFemale ? 1.67 : 1.78;
+    const targetHeight = baseHeight * (0.96 + rand() * 0.08);
+    const modelUrl = isFemale
+      ? './models/char_crowd_f.glb'
+      : './models/char_crowd_m.glb';
     const animSeedOffset = rand();
 
     void loadLivingGlb(modelUrl).then((asset) => {
@@ -464,39 +466,35 @@ export function createClubCrowd(
 
       const clone = SkeletonUtils.clone(asset.scene) as THREE.Group;
       const mixer = new THREE.AnimationMixer(clone);
-      let primaryAction: THREE.AnimationAction | null = null;
-      let sambaAction: THREE.AnimationAction | null = null;
+      let idleAction: THREE.AnimationAction | null = null;
+      let swayAction: THREE.AnimationAction | null = null;
 
-      if (entry.isHvGirl) {
-        const idleClip =
-          THREE.AnimationClip.findByName(asset.animations, 'Idle') ?? asset.animations[0];
-        if (idleClip) {
-          primaryAction = mixer.clipAction(idleClip);
-          primaryAction.play();
-          primaryAction.time = animSeedOffset * Math.max(idleClip.duration, 0.1);
-        }
-        const sambaClip = THREE.AnimationClip.findByName(asset.animations, 'Samba');
-        if (sambaClip) {
-          sambaAction = mixer.clipAction(sambaClip);
-          sambaAction.play();
-          sambaAction.setEffectiveWeight(0);
-          sambaAction.time = animSeedOffset * Math.max(sambaClip.duration, 0.1);
-        }
-        mixer.update(0);
-      } else {
-        const walkClip =
-          THREE.AnimationClip.findByName(asset.animations, 'Anim_0') ?? asset.animations[0];
-        if (walkClip) {
-          primaryAction = mixer.clipAction(walkClip);
-          primaryAction.play();
-          primaryAction.paused = true;
-          primaryAction.time = 0;
-        }
-        mixer.update(0);
+      const idleClip =
+        THREE.AnimationClip.findByName(asset.animations, 'Idle') ??
+        asset.animations[0] ??
+        null;
+      if (idleClip) {
+        idleAction = mixer.clipAction(idleClip);
+        idleAction.setLoop(THREE.LoopRepeat, Infinity);
+        idleAction.enabled = true;
+        idleAction.setEffectiveWeight(1);
+        idleAction.play();
+        idleAction.time = animSeedOffset * Math.max(idleClip.duration, 0.1);
       }
 
+      const swayClip = THREE.AnimationClip.findByName(asset.animations, 'Sway');
+      if (swayClip && swayClip !== idleClip) {
+        swayAction = mixer.clipAction(swayClip);
+        swayAction.setLoop(THREE.LoopRepeat, Infinity);
+        swayAction.enabled = true;
+        swayAction.setEffectiveWeight(0);
+        swayAction.play();
+        swayAction.time = animSeedOffset * Math.max(swayClip.duration, 0.1);
+      }
+      mixer.update(0);
+
       const wrapper = new THREE.Group();
-      wrapper.name = entry.isHvGirl ? 'CrowdHvGirlModel' : 'CrowdCesiumManModel';
+      wrapper.name = isFemale ? 'CrowdFemaleModel' : 'CrowdMaleModel';
       wrapper.add(clone);
       wrapper.updateMatrixWorld(true);
 
@@ -518,60 +516,69 @@ export function createClubCrowd(
         }
       }
 
-      const clubShirtTint = new THREE.Color(spec.shirtColor).lerp(
-        new THREE.Color(0x16141e),
-        0.46,
+      // Subtly vary clothing hues while keeping skin, eyes, lashes, and hair untouched.
+      const subtleShirtTint = new THREE.Color(0xffffff).lerp(
+        new THREE.Color(spec.shirtColor),
+        0.32,
       );
-      const clubJacketTint = new THREE.Color(spec.jacketColor).lerp(
-        new THREE.Color(0x12131a),
-        0.35,
-      );
-      const cesiumClubTint = new THREE.Color(spec.shirtColor).lerp(
-        new THREE.Color(0x6e6a7c),
-        0.62,
+      const subtleJacketTint = new THREE.Color(0xffffff).lerp(
+        new THREE.Color(spec.jacketColor),
+        0.32,
       );
 
       wrapper.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         node.castShadow = true;
         node.receiveShadow = true;
+        if ((node as THREE.SkinnedMesh).isSkinnedMesh) {
+          node.frustumCulled = false;
+        }
 
-        const tintMat = (mat: THREE.Material): THREE.Material => {
+        const tintClothingOnly = (mat: THREE.Material): THREE.Material => {
           const cloned = mat.clone();
           if (cloned instanceof THREE.MeshStandardMaterial) {
-            if (entry.isHvGirl) {
-              if (cloned.name === 'T-shirt') {
-                cloned.color.copy(clubShirtTint);
-                cloned.roughness = 0.78;
-              } else if (cloned.name === 'short') {
-                cloned.color.copy(clubJacketTint);
-                cloned.roughness = 0.82;
+            const matName = cloned.name;
+            const isProtected =
+              matName.includes('Skin') ||
+              matName.includes('Eye') ||
+              matName.includes('Lash') ||
+              matName.includes('Hair') ||
+              matName.includes('Sole') ||
+              matName.includes('Metal');
+
+            if (!isProtected) {
+              if (matName.includes('Shirt')) {
+                cloned.color.multiply(subtleShirtTint);
+              } else if (matName.includes('Jacket')) {
+                cloned.color.multiply(subtleJacketTint);
               }
-            } else if (cloned.name === 'Cesium_Man-effect') {
-              cloned.color.copy(cesiumClubTint);
-              cloned.roughness = 0.78;
-              cloned.metalness = 0.06;
             }
           }
           return cloned;
         };
 
         node.material = Array.isArray(node.material)
-          ? node.material.map(tintMat)
-          : tintMat(node.material);
+          ? node.material.map(tintClothingOnly)
+          : tintClothingOnly(node.material);
       });
 
       entry.modelWrapper = wrapper;
       entry.mixer = mixer;
-      entry.primaryAction = primaryAction;
-      entry.sambaAction = sambaAction;
+      entry.idleAction = idleAction;
+      entry.swayAction = swayAction;
       entry.baseModelY = wrapper.position.y;
-      entry.torsoBone = entry.isHvGirl
-        ? clone.getObjectByName('mixamorig:Spine1') ?? clone.getObjectByName('mixamorig:Spine') ?? null
-        : clone.getObjectByName('Skeleton_torso_joint_2') ?? null;
-      entry.neckBone = entry.isHvGirl
-        ? clone.getObjectByName('mixamorig:Head') ?? clone.getObjectByName('mixamorig:Neck') ?? null
-        : clone.getObjectByName('Skeleton_neck_joint_1') ?? null;
+      entry.torsoBone =
+        clone.getObjectByName('mixamorigSpine1') ??
+        clone.getObjectByName('mixamorigSpine') ??
+        clone.getObjectByName('mixamorig:Spine1') ??
+        clone.getObjectByName('mixamorig:Spine') ??
+        null;
+      entry.neckBone =
+        clone.getObjectByName('mixamorigHead') ??
+        clone.getObjectByName('mixamorigNeck') ??
+        clone.getObjectByName('mixamorig:Head') ??
+        clone.getObjectByName('mixamorig:Neck') ??
+        null;
 
       fallbackGroup.visible = false;
       root.add(wrapper);
@@ -600,24 +607,23 @@ export function createClubCrowd(
 
         if (m.modelWrapper) {
           if (m.mixer) {
-            if (m.isHvGirl) {
-              const rate = 0.65 + smoothedBeat * 0.7;
-              if (m.primaryAction) {
-                m.primaryAction.paused = smoothedBeat < 0.02 && rate <= 0;
-              }
-              if (m.sambaAction) {
-                const sambaWeight = THREE.MathUtils.clamp((smoothedBeat - 0.18) * 0.55, 0, 0.48);
-                m.sambaAction.setEffectiveWeight(sambaWeight);
-              }
-              m.mixer.update(safeDt * rate);
-            } else {
-              // Keep Cesium Man's walk cycle posed cleanly around t = 0.0 when idle
-              if (m.primaryAction) {
-                m.primaryAction.paused = true;
-                m.primaryAction.time = 0;
-              }
-              m.mixer.update(0);
+            const rate = 0.72 + smoothedBeat * 0.65;
+            const swayWeight = THREE.MathUtils.clamp(
+              0.16 + smoothedBeat * 0.64,
+              0,
+              0.85,
+            );
+            if (m.idleAction) {
+              m.idleAction.enabled = true;
+              m.idleAction.paused = false;
+              m.idleAction.setEffectiveWeight(m.swayAction ? 1 - swayWeight : 1);
             }
+            if (m.swayAction) {
+              m.swayAction.enabled = true;
+              m.swayAction.paused = false;
+              m.swayAction.setEffectiveWeight(swayWeight);
+            }
+            m.mixer.update(safeDt * rate);
           }
 
           m.modelWrapper.position.y = m.baseModelY + bounce * 0.55;
@@ -660,7 +666,10 @@ export function createClubCrowd(
     dispose: (): void => {
       crowdDisposed = true;
       for (const m of members) {
-        m.mixer?.stopAllAction();
+        if (m.mixer) {
+          m.mixer.stopAllAction();
+          m.mixer.uncacheRoot(m.mixer.getRoot());
+        }
         if (m.modelWrapper) {
           m.root.remove(m.modelWrapper);
           m.modelWrapper.traverse((obj) => {

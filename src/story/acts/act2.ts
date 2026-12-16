@@ -499,18 +499,27 @@ export const act2Script: ActScript = {
     act2_mara_wall_2: {
       id: 'act2_mara_wall_2',
       speaker: 'peyton',
-      mood: 'ghostly',
-      cameraFocus: 'peyton',
-      text: 'The last Polaroid on the bottom row is dated October 14—two nights before her van turned up abandoned near Pier 4 with the engine cold and the tape deck ripped out. In the flash glare behind her shoulder, someone in a tailored overcoat is standing by the payphone.',
+      mood: 'warm',
+      cameraFocus: 'hotspot',
+      text: 'Pinned right beside the brass tacks is a bleached-out shot from the February blackout gig—when the club’s main breaker tripped mid-chorus, Mara climbed straight onto a dead monitor wedge in soaked Doc Martens, yelled the count over thirty cheering townies, and had Jude hammering the snare rim while we finished the bridge unplugged. Below it, we’re all half-blurry at 3 a.m. in sea fog, wheezing with laughter over a U-Haul dolly with one busted wheel.',
       nextNodeId: 'act2_mara_wall_3',
     },
 
     act2_mara_wall_3: {
       id: 'act2_mara_wall_3',
       speaker: 'peyton',
+      mood: 'ghostly',
+      cameraFocus: 'peyton',
+      text: 'Just past the corkboard’s edge, somebody painted twice over the greenroom archway and still couldn’t erase the deep gouges Mara carved into the drywall with a broken 5A drumstick—three jagged chord voicings (F#m7 — Dmaj7 — A/C#) scratched down to the gypsum dust after a three-hour soundcheck fight, because she swore she’d forget the turnaround by morning if she didn’t scar the room. Beneath it sits the last Polaroid, dated October 14—two nights before her van turned up cold near Pier 4 with the tape deck ripped out, someone in a tailored overcoat half-caught in the flash glare by the payphone.',
+      nextNodeId: 'act2_mara_wall_4',
+    },
+
+    act2_mara_wall_4: {
+      id: 'act2_mara_wall_4',
+      speaker: 'peyton',
       mood: 'angry',
       cameraFocus: 'peyton',
-      text: 'Sheriff’s office called it a runaway kid chasing Portland. They never asked why a girl who hated leaving her boots untied left her favorite leather jacket folded on the passenger seat. People don’t just evaporate, Mara. Somebody pulled the plug.',
+      text: 'Sheriff’s office called it a runaway kid chasing Portland. They never asked why a girl who carved chords into club drywall rather than lose a bridge left her favorite leather jacket folded neat on the passenger seat. People don’t just evaporate, Mara. Somebody pulled the plug.',
       nextNodeId: null,
     },
 
@@ -522,16 +531,34 @@ export const act2Script: ActScript = {
       speaker: 'peyton',
       mood: 'vulnerable',
       cameraFocus: 'hotspot',
-      text: 'Half the glass is buried under peeling tour stickers—Static Choir, Night Ferry, KPINE 91.7, and a crooked heart drawn in silver paint pen. In the clear patch in the center, my smudged eyeliner looks older than twenty-two.',
+      text: 'Half the vanity glass is buried under peeling tour stickers—Static Choir, Night Ferry, KPINE 91.7, Glass Marigold, and a crooked heart drawn in silver paint pen beside a dog-eared Harbor & Pine flyer wedged into the frame. In the clear patch in the center, my smudged eyeliner looks older than twenty-two.',
       nextNodeId: 'act2_mirror_2',
     },
 
     act2_mirror_2: {
       id: 'act2_mirror_2',
       speaker: 'peyton',
+      mood: 'warm',
+      cameraFocus: 'hotspot',
+      text: 'An inch to the left of the mirror molding, the greenroom drywall still wears Mara’s handwriting in splintered plaster: Em9 — Cmaj7 — G/B — Dsus4 // PLAY IT LOUDER THAN THE RENT. Two in the morning after our first sold-out Static Room Friday, she snapped a hickory drumstick over Jude’s floor tom, jammed the jagged tip straight into the wall, and carved the whole B-side progression while yelling over the ringing in our ears that a real song ought to leave teeth marks in the paint. I spent ten minutes brushing white gypsum dust off her leather shoulders while Cole threatened to dock our beer tabs.',
+      nextNodeId: 'act2_mirror_3',
+    },
+
+    act2_mirror_3: {
+      id: 'act2_mirror_3',
+      speaker: 'peyton',
       mood: 'ghostly',
       cameraFocus: 'peyton',
       text: 'When I tilt my chin into the amber vanity bulb, it’s eerie how much I look like Elena on the back sleeve of her ’89 seven-inch. Same stubborn jaw. Same habit of biting the inside of my cheek right before I say something I can’t take back.',
+      nextNodeId: 'act2_mirror_4',
+    },
+
+    act2_mirror_4: {
+      id: 'act2_mirror_4',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      cameraFocus: 'peyton',
+      text: 'I press my thumb over the silver paint-pen heart Mara scrawled on the glass before our first headline slot—NO ENCORES UNDER 110dB. If Julian Cross buys out the lease tomorrow, a demolition crew will skim-coat over these carved chords by Monday morning like none of us ever made a sound in this town.',
       nextNodeId: null,
     },
 
@@ -581,6 +608,11 @@ export const act2Script: ActScript = {
           text: '"What’s Julian Cross actually offering for The Static Room?"',
           nextNodeId: 'act2_cole_buyout_info',
         },
+        {
+          id: 'cole_opt_1989_scene',
+          text: '"How’s tonight’s soundcheck feeling behind the board—and how does this room compare to Mom’s ’89 band?"',
+          nextNodeId: 'act2_cole_1989_intro',
+        },
       ],
     },
 
@@ -608,6 +640,53 @@ export const act2Script: ActScript = {
       mood: 'desperate',
       cameraFocus: 'cole',
       text: '"Cross bought up the back-tax note on this block through some Seattle shell firm. Midnight tomorrow, either I sign the lease transfer for pennies or the city pulls my liquor license over an unpermitted stage rewire. Funny thing is, I didn’t rewire a damn thing—so keep your eyes open around that backstage fuse box."',
+      nextNodeId: null,
+    },
+
+    act2_cole_1989_intro: {
+      id: 'act2_cole_1989_intro',
+      speaker: 'cole',
+      mood: 'warm',
+      cameraFocus: 'cole',
+      text: 'Cole sets the pint glass down gently, the tension in his shoulders easing for the first time all night. "God, ’89. Whole coast felt wired back then. Before Cross put everything on automated playlists, half the cannery kids and college dropouts in Pinehaven packed this room every Thursday—four bands sharing one busted Peavey monitor and a coffee can at the door."',
+      nextNodeId: 'act2_cole_1989_branch',
+    },
+
+    act2_cole_1989_branch: {
+      id: 'act2_cole_1989_branch',
+      speaker: 'cole',
+      mood: 'warm',
+      cameraFocus: 'cole',
+      text: '"Your mom’s three-piece used to blow the roof off the rafters before the first chorus even landed. What’re you trying to dial in before doors—soundcheck notes, or the ghosts from that lineup?"',
+      options: [
+        {
+          id: 'cole_opt_1989_soundcheck_mix',
+          text: '"Give me the honest soundcheck read—how are Jude and I sitting in the mix tonight?"',
+          nextNodeId: 'act2_cole_1989_soundcheck_reply',
+        },
+        {
+          id: 'cole_opt_1989_lost_band',
+          text: '"Tell me about Elena’s lost ’89 band. Everybody acts like she was a solo act."',
+          nextNodeId: 'act2_cole_1989_band_reply',
+        },
+      ],
+    },
+
+    act2_cole_1989_soundcheck_reply: {
+      id: 'act2_cole_1989_soundcheck_reply',
+      speaker: 'cole',
+      mood: 'warm',
+      cameraFocus: 'cole',
+      text: '"Your Jazzmaster cuts right around two kilohertz—exact same salt-water snarl Elena got when she ran her twelve-string hot enough to rattle the beer signs. Back in ’89 I barely had to touch Channel 4; the cedar room carried her. Tonight, Jude’s rushing the chorus fill by half a beat like he’s afraid someone’s gonna yank the plug. Tell him to sit back in the pocket—the wood still remembers how to ring, Peyton. Just get the stage breaker clean first."',
+      nextNodeId: null,
+    },
+
+    act2_cole_1989_band_reply: {
+      id: 'act2_cole_1989_band_reply',
+      speaker: 'cole',
+      mood: 'vulnerable',
+      cameraFocus: 'cole',
+      text: '"Elena, Ruthie on hollow-body bass, and Hollis behind a mismatched Ludwig kit—tightest three-piece north of Astoria. After they cut Cedar & Gold in Portland, they came back here and tracked four blazing after-hours cuts straight to two-inch tape. Three weeks later, Julian Cross dangled a regional showcase, stripped Elena’s publishing in the fine print, and locked the master reel inside KPINE’s vault. Ruthie moved up to Bellingham, Hollis went back to crabbing boats, and Elena never touched a Pinehaven stage mic again. That’s the reel Mara went hunting for."',
       nextNodeId: null,
     },
 
@@ -642,6 +721,11 @@ export const act2Script: ActScript = {
           condition: {
             notFlag: 'flag_act2_got_keycard',
           },
+        },
+        {
+          id: 'sloane_opt_pirate_radio',
+          text: '"Why do you keep running 91.7 past midnight when Julian’s breathing down your neck?"',
+          nextNodeId: 'act2_sloane_pirate_1',
         },
       ],
     },
@@ -737,7 +821,7 @@ export const act2Script: ActScript = {
       speaker: 'sloane',
       mood: 'guarded',
       cameraFocus: 'sloane',
-      text: '"Look, I kept Mara’s pirate 91.7 relay tape locked inside the KPINE booth so Julian’s lawyers couldn’t claim copyright over dead air—okay? That’s all you’re getting out of me. Now back off and let me study."',
+      text: '"Look, I kept Mara’s pirate 91.7 relay tape locked inside the KPINE booth so Julian’s lawyers couldn’t sanitize dead air into another dead syndication feed—okay? I’m the only reason local four-tracks still hit the ridge repeater after midnight. That’s all you’re getting out of me. Now back off and let me study."',
       autoEffects: {
         addClue: 'clue_sloane_frequency',
         setFlag: { flag_sloane_first_talk_done: true },
@@ -768,7 +852,7 @@ export const act2Script: ActScript = {
       speaker: 'sloane',
       mood: 'vulnerable',
       cameraFocus: 'sloane',
-      text: 'Sloane freezes with one hand hovering over the fader. The defensive frost cracks all at once. "How did you—nobody here even knows about the ultimatum." She exhales a shaky laugh and slides a laminated magnetic card across the desk. "Take my KPINE booth keycard. The relay tape and a clean dub of Ghost on 91.7 are behind the dead-air rack. Don’t let him erase her, Peyton."',
+      text: 'Sloane freezes with one hand hovering over the fader. The defensive frost cracks all at once, and for a second she looks like the girl who used to splice copper wire up the cedar ridge in the rain just to squeeze half a mile more reach out of the graveyard shift. "How did you—nobody here even knows about the ultimatum." She exhales a shaky laugh and slides a laminated magnetic card across the desk. "Take my KPINE booth keycard. Mara’s relay tape and a clean dub of Ghost on 91.7 are hidden behind the dead-air rack—where Cross’s automated scripts can’t scrub them. Don’t let him turn this town into pure static, Peyton."',
       nextNodeId: null,
     },
 
@@ -777,7 +861,7 @@ export const act2Script: ActScript = {
       speaker: 'sloane',
       mood: 'desperate',
       cameraFocus: 'sloane',
-      text: 'Sloane’s shoulders drop like someone just pulled a plug on the room. "Pier 4... he actually said that out loud?" She reaches into her hoodie pocket and presses a laminated keycard into Peyton’s palm. "KPINE booth. Mara’s 91.7 relay master is in the second drawer, plus a dub of Ghost on 91.7. If Cross reaches the pier first, we lose everything."',
+      text: 'Sloane’s shoulders drop like someone just pulled a plug on the room. "Pier 4... he actually said that out loud?" She reaches into her hoodie pocket and presses a laminated keycard into Peyton’s palm. "KPINE booth. Mara’s 91.7 relay master is in the second drawer, plus a dub of Ghost on 91.7. If Cross scrubs the pier and swaps the ridge tower to his corporate feed, Pinehaven goes silent for good."',
       nextNodeId: null,
     },
 
@@ -786,7 +870,25 @@ export const act2Script: ActScript = {
       speaker: 'sloane',
       mood: 'warm',
       cameraFocus: 'sloane',
-      text: 'Sloane taps her pencil against the desk in time with the room monitor. "Booth keycard’s yours, and the 91.7 transmitter is warmed up whenever you’re ready to go up the hill. Tear the roof off this place first, okay?"',
+      text: 'Sloane taps her pencil against the desk in time with the room monitor, the red ON AIR lamp glowing across her knuckles. "Booth keycard’s yours, and the 91.7 transmitter is warmed up on manual bypass whenever you’re ready to go up the hill. Give me a reason to push the faders past the red tonight—tear the roof off this place first, okay?"',
+      nextNodeId: null,
+    },
+
+    act2_sloane_pirate_1: {
+      id: 'act2_sloane_pirate_1',
+      speaker: 'sloane',
+      mood: 'warm',
+      cameraFocus: 'sloane',
+      text: 'For the first time, Sloane pushes the LSAT binder aside and rests her forearms on the mixer. Her eyes catch the red glow of the remote VU meter. "Because after 1 a.m., Julian’s Seattle relay drops to pre-packaged soft rock from a hard drive in Tacoma. When I flip the manual patch, it’s just five hundred watts, damp salt air, and whatever tape some kid slid under the station door."',
+      nextNodeId: 'act2_sloane_pirate_2',
+    },
+
+    act2_sloane_pirate_2: {
+      id: 'act2_sloane_pirate_2',
+      speaker: 'sloane',
+      mood: 'vulnerable',
+      cameraFocus: 'sloane',
+      text: '"Mara and I used to drive out past the jetty with a dashboard scanner just to hear where the signal broke over the surf. Pirate radio isn’t about nostalgia, Peyton—it’s proof to some kid sitting awake on Highway 101 in a rusted pickup that this town still has a pulse Cross can’t buy."',
       nextNodeId: null,
     },
 
@@ -798,7 +900,7 @@ export const act2Script: ActScript = {
       speaker: 'julian',
       mood: 'neutral',
       cameraFocus: 'julian',
-      text: 'Julian Cross sits immaculate in the velvet VIP booth, untouched sparkling water sweating beside a leather portfolio. He smiles the exact way record executives smile right before they bury your album in tax write-offs.',
+      text: 'Julian Cross sits immaculate in the velvet VIP booth, bespoke charcoal wool untouched by the club’s beer haze, a capped Montblanc pen resting beside a thick leather foreclosure folio. He smiles the exact polite, dead-eyed smile executives wear while writing off your life’s work as a quarterly tax deduction.',
       options: [
         {
           id: 'julian_opt_after_exposed',
@@ -835,7 +937,16 @@ export const act2Script: ActScript = {
       speaker: 'julian',
       mood: 'angry',
       cameraFocus: 'julian',
-      text: 'His polite smile doesn’t move an inch, though his knuckles whiten on the leather portfolio. "Theatrics only work in small rooms, Peyton. By the time you reach the pier, there won’t be a single inch of magnetic tape left to prove your friend ever existed."',
+      text: 'His polite smile doesn’t move a millimeter, though his thumb clicks the Montblanc once—sharp as a latch dropping. "A charming little tantrum, Peyton. Unfortunately, applause from thirty broke townies doesn’t clear a municipal tax lien or pass an electrical fire-marshal inspection."',
+      nextNodeId: 'act2_julian_exposed_2',
+    },
+
+    act2_julian_exposed_2: {
+      id: 'act2_julian_exposed_2',
+      speaker: 'julian',
+      mood: 'angry',
+      cameraFocus: 'julian',
+      text: '"By Monday at noon, Cole’s liquor license will be suspended pending code review, and the city will auction this lot to my holding company before the smoke clears. As for Pier 4—by the time you walk down that alley, there won’t be a single inch of magnetic tape left to prove Mara Vance ever stood on this stage."',
       nextNodeId: null,
     },
 
@@ -844,7 +955,16 @@ export const act2Script: ActScript = {
       speaker: 'julian',
       mood: 'guarded',
       cameraFocus: 'julian',
-      text: 'Julian tilts his head, studying Peyton as if pricing an antique guitar. "Be careful which ghosts you chase in the rain, Miss Vance. Mara thought she could blackmail a broadcast network with an unmastered B-side. Nobody ever wins a fight against static."',
+      text: 'Julian tilts his head, studying Peyton the way an appraiser eyes water-damaged timber. "Be very careful which ghosts you salvage in the rain, Miss Vance. Mara broke into a federally licensed broadcast archive and mistook sentimentality for leverage."',
+      nextNodeId: 'act2_julian_pier4_2',
+    },
+
+    act2_julian_pier4_2: {
+      id: 'act2_julian_pier4_2',
+      speaker: 'julian',
+      mood: 'guarded',
+      cameraFocus: 'julian',
+      text: '"Nobody ever wins a lawsuit against a regional syndicate, and nobody wins a fight against static. Stay off Pier 4 tonight, or I’ll have my attorneys audit your mother’s estate lien right alongside Cole’s bar. Some memories are far cheaper to bury."',
       nextNodeId: null,
     },
 
@@ -853,7 +973,16 @@ export const act2Script: ActScript = {
       speaker: 'julian',
       mood: 'neutral',
       cameraFocus: 'julian',
-      text: '"Elena Mercer was brilliant—and impossible to manage." Julian smooths his cuff. "Pinehaven owes her thirty years of silence. Give me the master reel she left behind, and your little hometown club stays open. Keep playing martyr, and every room like this goes dark by Sunday."',
+      text: '"Elena Mercer had a remarkable ear—and zero instinct for asset preservation." Julian smooths his cuff links without looking up from his ledger. "Thirty years ago she refused to sign a standard master buyout, so the market moved on without her and let her fade out in a coastal clinic."',
+      nextNodeId: 'act2_julian_elena_2',
+    },
+
+    act2_julian_elena_2: {
+      id: 'act2_julian_elena_2',
+      speaker: 'julian',
+      mood: 'guarded',
+      cameraFocus: 'julian',
+      text: '"Pinehaven owes her thirty years of silence, Peyton. Deliver the unmastered B-side reel she hid, and Cole keeps his little cedar box for another quarter. Keep playing martyr like your mother did, and every room like this from here to Astoria gets converted into climate-controlled storage by spring."',
       nextNodeId: null,
     },
 
@@ -862,7 +991,16 @@ export const act2Script: ActScript = {
       speaker: 'julian',
       mood: 'neutral',
       cameraFocus: 'julian',
-      text: '"It’s never about the room, Peyton. It’s about the frequency license sitting on top of the ridge—and making sure nobody broadcasts old mistakes across my clean regional signal."',
+      text: '"Don’t flatter a damp bar with sentiment, Peyton. I don’t want the beer taps or the sticky floors—I want clean compliance across the ridge." He taps the leather folio once.',
+      nextNodeId: 'act2_julian_business_2',
+    },
+
+    act2_julian_business_2: {
+      id: 'act2_julian_business_2',
+      speaker: 'julian',
+      mood: 'guarded',
+      cameraFocus: 'julian',
+      text: '"Uninsured venues breed unlicensed broadcasts, and unlicensed broadcasts resurrect old publishing liabilities I already bought and closed in 1989. Once The Static Room goes dark and KPINE switches fully to automated Seattle syndication, nobody in Pinehaven will ever accidentally air an unapproved memory again."',
       nextNodeId: null,
     },
 

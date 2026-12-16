@@ -1,35 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-
-const rawGlbCache = new Map<string, Promise<THREE.Group | null>>();
-let sharedGltfLoader: GLTFLoader | null = null;
-
-function getVehicleGltfLoader(): GLTFLoader {
-  if (!sharedGltfLoader) {
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('./draco/');
-    sharedGltfLoader = new GLTFLoader();
-    sharedGltfLoader.setDRACOLoader(dracoLoader);
-  }
-  return sharedGltfLoader;
-}
-
-function loadRawGlb(url: string): Promise<THREE.Group | null> {
-  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
-    return Promise.resolve(null);
-  }
-  const existing = rawGlbCache.get(url);
-  if (existing) {
-    return existing;
-  }
-  const promise = getVehicleGltfLoader()
-    .loadAsync(url)
-    .then((gltf) => gltf.scene ?? null)
-    .catch(() => null);
-  rawGlbCache.set(url, promise);
-  return promise;
-}
+import { loadRawGlb } from './modelLoader';
 
 function cloneGlbNormalized(
   template: THREE.Group,
@@ -301,10 +271,137 @@ function createClassicWheel(
 function enableShadows(root: THREE.Object3D): void {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      obj.castShadow = true;
+      const mat = obj.material;
+      const isTransparent = !Array.isArray(mat) && mat?.transparent === true;
+      obj.castShadow = !isTransparent;
       obj.receiveShadow = true;
     }
   });
+}
+
+function createMirroredMeshX(source: THREE.Mesh): THREE.Mesh {
+  const geo = source.geometry.clone();
+  const pos = geo.getAttribute('position');
+  if (pos) {
+    for (let i = 0; i < pos.count; i++) {
+      pos.setX(i, -pos.getX(i));
+    }
+    pos.needsUpdate = true;
+  }
+  const norm = geo.getAttribute('normal');
+  if (norm) {
+    for (let i = 0; i < norm.count; i++) {
+      norm.setX(i, -norm.getX(i));
+    }
+    norm.needsUpdate = true;
+  }
+  const index = geo.getIndex();
+  if (index) {
+    for (let i = 0; i < index.count; i += 3) {
+      const b = index.getX(i + 1);
+      const c = index.getX(i + 2);
+      index.setX(i + 1, c);
+      index.setX(i + 2, b);
+    }
+    index.needsUpdate = true;
+  } else if (pos) {
+    for (const attrName of Object.keys(geo.attributes)) {
+      const attr = geo.getAttribute(attrName);
+      const itemSize = attr.itemSize;
+      const arr = attr.array as Float32Array;
+      for (let i = 0; i < attr.count; i += 3) {
+        for (let k = 0; k < itemSize; k++) {
+          const idx1 = (i + 1) * itemSize + k;
+          const idx2 = (i + 2) * itemSize + k;
+          const tmp = arr[idx1];
+          arr[idx1] = arr[idx2];
+          arr[idx2] = tmp;
+        }
+      }
+      attr.needsUpdate = true;
+    }
+  }
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+
+  const mirrored = new THREE.Mesh(geo, source.material);
+  mirrored.name = `${source.name}_Mirrored`;
+  mirrored.position.copy(source.position);
+  mirrored.quaternion.copy(source.quaternion);
+  mirrored.scale.copy(source.scale);
+  return mirrored;
+}
+
+function enhanceVehicleInstanceMaterials(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    // Clone geometry & material per instance so scene.dispose() never mutates cached templates
+    node.geometry = node.geometry.clone();
+    const enhanceMaterial = (mat: THREE.Material): THREE.Material => {
+      const cloned = mat.clone();
+      if (cloned instanceof THREE.MeshStandardMaterial) {
+        const isMetallicOrGloss =
+          cloned.metalness > 0.65 ||
+          cloned.name.includes('Paint') ||
+          cloned.name.includes('Teal') ||
+          cloned.name.includes('Cream') ||
+          cloned.name.includes('Chrome') ||
+          cloned.name.includes('Glass');
+        cloned.envMapIntensity = isMetallicOrGloss ? 1.3 : 1.15;
+      }
+      return cloned;
+    };
+
+    node.material = Array.isArray(node.material)
+      ? node.material.map(enhanceMaterial)
+      : enhanceMaterial(node.material);
+  });
+}
+
+interface VehicleDisposeTracker {
+  isDisposed: () => boolean;
+  cleanup: () => void;
+}
+
+function attachVehicleDisposeTracker(
+  group: THREE.Group,
+  fallbackGroup: THREE.Group,
+): VehicleDisposeTracker {
+  let disposed = false;
+  group.userData._disposed = false;
+  group.userData.markDisposed = () => {
+    disposed = true;
+    group.userData._disposed = true;
+  };
+
+  let sentinelGeo: THREE.BufferGeometry | null = null;
+  fallbackGroup.traverse((obj) => {
+    if (!sentinelGeo && obj instanceof THREE.Mesh && obj.geometry) {
+      sentinelGeo = obj.geometry;
+    }
+  });
+
+  const onSentinelDispose = (): void => {
+    disposed = true;
+    group.userData._disposed = true;
+    if (sentinelGeo) {
+      sentinelGeo.removeEventListener('dispose', onSentinelDispose);
+    }
+  };
+  if (sentinelGeo) {
+    (sentinelGeo as THREE.BufferGeometry).addEventListener('dispose', onSentinelDispose);
+  }
+
+  return {
+    isDisposed: () =>
+      disposed || group.userData._disposed === true || fallbackGroup.parent === null,
+    cleanup: () => {
+      if (sentinelGeo) {
+        sentinelGeo.removeEventListener('dispose', onSentinelDispose);
+        sentinelGeo = null;
+      }
+    },
+  };
 }
 
 function buildMercuryCometFallback(): THREE.Group {
@@ -746,62 +843,58 @@ export function createMercuryComet(): THREE.Group {
     headlightNodes.push({ side, lens, halo });
   }
 
-  void loadRawGlb('./models/car_classic.glb').then((template) => {
-    if (!template) return;
+  const disposeTracker = attachVehicleDisposeTracker(group, fallbackGroup);
+
+  void loadRawGlb('./models/car_mercury_comet.glb').then((asset) => {
+    const isDisposed = disposeTracker.isDisposed();
+    disposeTracker.cleanup();
+    if (isDisposed || !asset) return;
+
+    // car_mercury_comet.glb has unapplied X-mirror modifiers on symmetrical body/trim nodes;
+    // mirror those +X half-meshes onto -X before normalizing bounds so the full car renders.
+    const template = asset.scene.clone(true);
+    const cometMirrorNodeNames = new Set([
+      'CometBodyShell',
+      'CometChromeDetails',
+      'CometDoorSeams',
+      'CometFrontBumper',
+      'CometFrontGrille',
+      'CometPillars',
+      'CometQuadHeadlights',
+      'CometRearBumper',
+      'CometRoofCap',
+      'CometTintedGlass',
+      'CometTripleTaillights',
+      'CometWheelWellLiners',
+      'CometWindowChromeTrim',
+    ]);
+    const toMirror: THREE.Mesh[] = [];
+    template.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && cometMirrorNodeNames.has(obj.name)) {
+        toMirror.push(obj);
+      }
+    });
+    for (const mesh of toMirror) {
+      if (mesh.parent) {
+        mesh.parent.add(createMirroredMeshX(mesh));
+      }
+    }
 
     const { model, bounds } = cloneGlbNormalized(template, {
-      targetLength: 4.35,
-      rotationY: Math.PI,
+      targetLength: 4.48,
+      rotationY: 0,
     });
 
-    model.traverse((node) => {
-      if (!(node instanceof THREE.Mesh)) return;
-      const remapMaterial = (mat: THREE.Material): THREE.Material => {
-        if (mat.name === 'blue') {
-          const std = mat as THREE.MeshStandardMaterial;
-          return new THREE.MeshPhysicalMaterial({
-            name: std.name,
-            color: new THREE.Color('#9e1e22'),
-            normalMap: std.normalMap,
-            normalScale: std.normalScale ? std.normalScale.clone() : new THREE.Vector2(1, 1),
-            roughnessMap: std.roughnessMap,
-            metalnessMap: std.metalnessMap,
-            aoMap: std.aoMap,
-            aoMapIntensity: std.aoMapIntensity,
-            roughness: 0.24,
-            metalness: 0.45,
-            clearcoat: 0.68,
-            clearcoatRoughness: 0.16,
-            envMapIntensity: 1.25,
-            side: std.side,
-          });
-        }
-        const cloned = mat.clone();
-        if (cloned.name === 'engine.001' && cloned instanceof THREE.MeshStandardMaterial) {
-          cloned.color.setHex(0xe8eef4);
-          cloned.metalness = 0.9;
-          cloned.roughness = 0.18;
-          cloned.envMapIntensity = 1.35;
-        } else if (cloned instanceof THREE.MeshStandardMaterial) {
-          cloned.envMapIntensity = 1.15;
-        }
-        return cloned;
-      };
-
-      node.material = Array.isArray(node.material)
-        ? node.material.map(remapMaterial)
-        : remapMaterial(node.material);
-    });
-
+    enhanceVehicleInstanceMaterials(model);
     enableShadows(model);
 
     if (!bounds.isEmpty()) {
       const size = new THREE.Vector3();
       bounds.getSize(size);
-      const frontZ = bounds.max.z - 0.16;
-      const headY = bounds.min.y + size.y * 0.44;
-      const headX = size.x * 0.34;
-      headBeam.position.set(0, headY, frontZ);
+      const frontZ = bounds.max.z - 0.14;
+      const headY = bounds.min.y + size.y * 0.485;
+      const headX = size.x * 0.343;
+      headBeam.position.set(0, headY, frontZ + 0.04);
       for (const entry of headlightNodes) {
         entry.lens.position.set(entry.side * headX, headY, frontZ);
         entry.halo.position.set(entry.side * headX, headY, frontZ + 0.03);
@@ -1138,45 +1231,27 @@ export function createVintageVan(): {
     headlightNodes.push({ side, lens, halo });
   }
 
-  void loadRawGlb('./models/car_sedan.glb').then((template) => {
-    if (!template) return;
+  const disposeTracker = attachVehicleDisposeTracker(group, fallbackGroup);
 
-    const { model, bounds } = cloneGlbNormalized(template, {
-      targetLength: 4.25,
-      rotationY: -Math.PI / 2,
+  void loadRawGlb('./models/car_vintage_van.glb').then((asset) => {
+    const isDisposed = disposeTracker.isDisposed();
+    disposeTracker.cleanup();
+    if (isDisposed || !asset) return;
+
+    const { model, bounds } = cloneGlbNormalized(asset.scene, {
+      targetLength: 4.4,
+      rotationY: 0,
     });
 
-    model.traverse((node) => {
-      if (!(node instanceof THREE.Mesh)) return;
-      const remapMaterial = (mat: THREE.Material): THREE.Material => {
-        const cloned = mat.clone();
-        if (cloned instanceof THREE.MeshStandardMaterial) {
-          if (cloned.name === 'carMat') {
-            cloned.color.set('#3d6c72');
-            cloned.roughness = 0.48;
-            cloned.metalness = 0.25;
-            cloned.envMapIntensity = 1.1;
-          } else {
-            cloned.roughness = 0.72;
-            cloned.metalness = 0.16;
-          }
-        }
-        return cloned;
-      };
-
-      node.material = Array.isArray(node.material)
-        ? node.material.map(remapMaterial)
-        : remapMaterial(node.material);
-    });
-
+    enhanceVehicleInstanceMaterials(model);
     enableShadows(model);
 
     if (!bounds.isEmpty()) {
       const size = new THREE.Vector3();
       bounds.getSize(size);
-      const frontZ = bounds.max.z - 0.06;
-      const headY = bounds.min.y + size.y * 0.42;
-      const headX = size.x * 0.31;
+      const frontZ = bounds.max.z - 0.115;
+      const headY = bounds.min.y + size.y * 0.306;
+      const headX = size.x * 0.248;
       for (let i = 0; i < headlightNodes.length; i++) {
         const entry = headlightNodes[i];
         entry.lens.position.set(entry.side * headX, headY, frontZ);

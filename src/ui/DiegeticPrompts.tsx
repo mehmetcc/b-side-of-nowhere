@@ -1,41 +1,9 @@
 import type { CSSProperties } from 'react';
-import {
-  ArrowRight,
-  Eye,
-  Hand,
-  Headphones,
-  MessageCircle,
-  Sparkles,
-} from 'lucide-react';
 import type { HotspotAction, ProjectedHotspot } from '../types';
 
 export interface DiegeticPromptsProps {
   hotspots: ProjectedHotspot[];
   onInteract: (id: string) => void;
-}
-
-function renderActionIcon(action: HotspotAction, isMomentOfCalm: boolean, isExit: boolean) {
-  const iconProps = { size: 13, strokeWidth: 2.2, 'aria-hidden': true as const };
-
-  if (isMomentOfCalm) {
-    return <Sparkles {...iconProps} />;
-  }
-  if (isExit) {
-    return <ArrowRight {...iconProps} />;
-  }
-
-  switch (action) {
-    case 'LOOK':
-      return <Eye {...iconProps} />;
-    case 'TALK':
-      return <MessageCircle {...iconProps} />;
-    case 'USE':
-      return <Hand {...iconProps} />;
-    case 'LISTEN':
-      return <Headphones {...iconProps} />;
-    case 'SIT':
-      return <Sparkles {...iconProps} />;
-  }
 }
 
 function getActionVerb(action: HotspotAction, isMomentOfCalm: boolean): string {
@@ -61,22 +29,6 @@ export function DiegeticPrompts({ hotspots, onInteract }: DiegeticPromptsProps) 
   return (
     <div className="bsn-chalk-layer" aria-label="Interactive scene prompts">
       <style>{`
-        @keyframes bsnChalkFloat {
-          0%, 100% {
-            transform: translate(-50%, -108%) rotate(var(--bsn-tilt, 0deg)) translateY(0px);
-          }
-          50% {
-            transform: translate(-50%, -108%) rotate(var(--bsn-tilt, 0deg)) translateY(-3px);
-          }
-        }
-        @keyframes bsnChalkDraw {
-          from {
-            stroke-dashoffset: 180;
-          }
-          to {
-            stroke-dashoffset: 0;
-          }
-        }
         .bsn-chalk-layer {
           position: fixed;
           inset: 0;
@@ -84,6 +36,21 @@ export function DiegeticPrompts({ hotspots, onInteract }: DiegeticPromptsProps) 
           z-index: 20;
           overflow: hidden;
         }
+
+        @keyframes bsnChalkFloat {
+          0%, 100% {
+            transform: translate(-50%, -100%) rotate(var(--bsn-tilt, 0deg)) translateY(0px);
+          }
+          50% {
+            transform: translate(-50%, -100%) rotate(var(--bsn-tilt, 0deg)) translateY(-3px);
+          }
+        }
+
+        @keyframes bsnChalkRingPulse {
+          0%, 100% { opacity: 0.95; }
+          50% { opacity: 0.55; }
+        }
+
         .bsn-chalk-btn {
           position: absolute;
           pointer-events: auto;
@@ -93,73 +60,161 @@ export function DiegeticPrompts({ hotspots, onInteract }: DiegeticPromptsProps) 
           margin: 0;
           cursor: pointer;
           outline: none;
-          transform: translate(-50%, -108%) rotate(var(--bsn-tilt, 0deg));
-          transition: opacity 180ms ease, filter 180ms ease, transform 180ms ease;
+          width: 220px;
+          height: 108px;
+          transform: translate(-50%, -100%) rotate(var(--bsn-tilt, 0deg));
+          transition: opacity 220ms ease;
         }
+
         .bsn-chalk-btn.is-nearest {
-          animation: bsnChalkFloat 2.8s ease-in-out infinite;
+          animation: bsnChalkFloat 3.4s ease-in-out infinite;
           z-index: 25;
         }
-        .bsn-chalk-btn:hover .bsn-chalk-card,
-        .bsn-chalk-btn:focus-visible .bsn-chalk-card {
-          border-color: #faf5ea;
-          background: rgba(15, 13, 20, 0.92);
-          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), 3px 3px 0 rgba(250, 245, 234, 0.28);
-        }
-        .bsn-chalk-btn:focus-visible .bsn-chalk-card {
-          outline: 2px solid #f5c26b;
-          outline-offset: 3px;
-        }
-        .bsn-chalk-card {
-          position: relative;
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 7px 12px 8px;
-          border-radius: 4px 10px 6px 8px;
-          background: rgba(15, 13, 20, 0.72);
-          border: 1.5px dashed rgba(248, 243, 230, 0.58);
-          color: #f8f3e6;
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), 2px 2px 0 rgba(10, 8, 14, 0.75);
-          backdrop-filter: blur(4px);
-          white-space: nowrap;
-        }
-        .bsn-chalk-btn.is-nearest .bsn-chalk-card {
-          padding: 8px 14px 10px;
-          background: rgba(14, 12, 18, 0.9);
-          border: 2px solid #faf5ea;
-          box-shadow:
-            0 10px 26px rgba(0, 0, 0, 0.62),
-            3px 3px 0 rgba(14, 12, 18, 0.95),
-            0 0 18px rgba(248, 243, 230, 0.16);
-        }
-        .bsn-chalk-btn.is-calm.is-nearest .bsn-chalk-card {
-          border-color: #f5c26b;
-          box-shadow:
-            0 10px 28px rgba(0, 0, 0, 0.65),
-            3px 3px 0 rgba(14, 12, 18, 0.95),
-            0 0 22px rgba(245, 194, 107, 0.28);
-        }
-        .bsn-chalk-underline {
+
+        /* Hand-drawn chalk ring, centered on the 3D anchor. */
+        .bsn-chalk-ring {
           position: absolute;
-          left: 8px;
-          right: 8px;
-          bottom: -7px;
-          height: 10px;
-          width: calc(100% - 16px);
-          pointer-events: none;
+          left: 50%;
+          bottom: 0;
+          width: 22px;
+          height: 22px;
+          transform: translate(-50%, 50%);
           overflow: visible;
+          pointer-events: none;
+          opacity: 0.55;
+          transition: opacity 220ms ease, filter 220ms ease;
         }
-        .bsn-chalk-underline path {
-          stroke-dasharray: 180;
-          stroke-dashoffset: 0;
-          animation: bsnChalkDraw 380ms ease-out;
+
+        .bsn-chalk-btn:focus-visible .bsn-chalk-ring {
+          outline: 2px dashed rgba(250, 245, 234, 0.7);
+          outline-offset: 5px;
+        }
+
+        .bsn-chalk-btn.is-nearest .bsn-chalk-ring,
+        .bsn-chalk-btn:hover .bsn-chalk-ring,
+        .bsn-chalk-btn:focus-visible .bsn-chalk-ring {
+          opacity: 1;
+          filter: drop-shadow(0 0 6px rgba(250, 245, 234, 0.55));
+        }
+
+        .bsn-chalk-btn.is-nearest .bsn-chalk-ring {
+          animation: bsnChalkRingPulse 2.6s ease-in-out infinite;
+        }
+
+        /* Curved hand-drawn leader line from ring up to the floating text. */
+        .bsn-chalk-leader {
+          position: absolute;
+          left: 50%;
+          bottom: 12px;
+          width: 48px;
+          height: 54px;
+          transform: translateX(-50%);
+          overflow: visible;
+          pointer-events: none;
+          opacity: 0;
+          visibility: hidden;
+          transition: opacity 200ms ease, visibility 200ms ease;
+        }
+
+        /* Crisp floating white chalk text. */
+        .bsn-chalk-label {
+          position: absolute;
+          top: 0;
+          left: 50%;
+          transform: translateX(-50%);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 2px;
+          pointer-events: none;
+          white-space: nowrap;
+          opacity: 0;
+          visibility: hidden;
+          transition: opacity 200ms ease, visibility 200ms ease;
+        }
+
+        .bsn-chalk-label-row {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 7px;
+        }
+
+        .bsn-chalk-key,
+        .bsn-chalk-verb {
+          font-family: 'Special Elite', 'Courier New', monospace;
+          font-size: 11px;
+          line-height: 1;
+          letter-spacing: 0.18em;
+          text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92);
+        }
+
+        .bsn-chalk-key {
+          letter-spacing: 0.06em;
+        }
+
+        .bsn-chalk-text {
+          font-family: 'Caveat', 'Segoe Script', cursive;
+          font-size: 25px;
+          font-weight: 700;
+          line-height: 1;
+          letter-spacing: 0.01em;
+          color: #faf5ea;
+          text-shadow: 0 2px 8px rgba(0, 0, 0, 0.92);
+        }
+
+        .bsn-chalk-underline {
+          align-self: stretch;
+          height: 12px;
+          margin-top: 2px;
+          overflow: visible;
+          pointer-events: none;
+        }
+
+        /* Quiet faint label for in-range but non-nearest hotspots. */
+        .bsn-chalk-quiet {
+          position: absolute;
+          top: 100%;
+          left: 50%;
+          transform: translateX(-50%);
+          margin-top: 16px;
+          font-family: 'Caveat', cursive;
+          font-size: 14px;
+          line-height: 1;
+          letter-spacing: 0.04em;
+          color: #faf5ea;
+          opacity: 0.48;
+          text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+          white-space: nowrap;
+          pointer-events: none;
+          transition: opacity 200ms ease, visibility 200ms ease;
+        }
+
+        .bsn-chalk-quiet::after {
+          content: attr(data-label);
+        }
+
+        .bsn-chalk-btn.is-nearest .bsn-chalk-label,
+        .bsn-chalk-btn.is-nearest .bsn-chalk-leader,
+        .bsn-chalk-btn:hover .bsn-chalk-label,
+        .bsn-chalk-btn:hover .bsn-chalk-leader,
+        .bsn-chalk-btn:focus-visible .bsn-chalk-label,
+        .bsn-chalk-btn:focus-visible .bsn-chalk-leader {
+          opacity: 1;
+          visibility: visible;
+        }
+
+        .bsn-chalk-btn.is-nearest .bsn-chalk-quiet,
+        .bsn-chalk-btn:hover .bsn-chalk-quiet,
+        .bsn-chalk-btn:focus-visible .bsn-chalk-quiet {
+          opacity: 0;
+          visibility: hidden;
         }
       `}</style>
 
       {visibleSpots.map((spot) => {
         const tilt = getOrganicTilt(spot.id);
-        const keyLabel = spot.isMomentOfCalm ? 'SPACE' : 'E';
+        const keyLabel = 'E';
+        const verb = getActionVerb(spot.action, spot.isMomentOfCalm);
         const accentColor = spot.isMomentOfCalm
           ? '#f5c26b'
           : spot.isExit
@@ -168,14 +223,14 @@ export function DiegeticPrompts({ hotspots, onInteract }: DiegeticPromptsProps) 
 
         const opacity = spot.isNearest
           ? 1
-          : Math.max(0.54, Math.min(0.88, 1 - (spot.distance - 2) * 0.06));
+          : Math.max(0.6, 1 - Math.max(0, spot.distance - 2) * 0.05);
 
         const buttonStyle: CSSProperties & Record<'--bsn-tilt', string> = {
           left: `${Math.round(spot.screenX)}px`,
           top: `${Math.round(spot.screenY)}px`,
           opacity,
-          '--bsn-tilt': `${tilt}deg`,
           zIndex: spot.isNearest ? 26 : 21,
+          '--bsn-tilt': `${tilt}deg`,
         };
 
         return (
@@ -192,112 +247,92 @@ export function DiegeticPrompts({ hotspots, onInteract }: DiegeticPromptsProps) 
               e.stopPropagation();
               onInteract(spot.id);
             }}
-            aria-label={`${getActionVerb(spot.action, spot.isMomentOfCalm)}: ${spot.label}`}
+            aria-label={`${verb}: ${spot.label}`}
           >
-            <span className="bsn-chalk-card">
-              {spot.isNearest ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    minWidth: spot.isMomentOfCalm ? '54px' : '24px',
-                    height: '22px',
-                    padding: '0 6px',
-                    borderRadius: '4px',
-                    backgroundColor: accentColor,
-                    color: '#141118',
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.06em',
-                    boxShadow: '1px 1px 0 rgba(0,0,0,0.45)',
-                  }}
-                >
+            <span className="bsn-chalk-label">
+              <span className="bsn-chalk-label-row">
+                <span className="bsn-chalk-key" style={{ color: accentColor }}>
                   [{keyLabel}]
                 </span>
-              ) : (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    border: `1.5px solid ${accentColor}`,
-                    opacity: 0.85,
-                  }}
-                  aria-hidden="true"
-                />
-              )}
-
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  color: accentColor,
-                  fontFamily: "'Special Elite', monospace",
-                  fontSize: spot.isNearest ? '11px' : '10px',
-                  letterSpacing: '0.08em',
-                  textTransform: 'uppercase',
-                  opacity: 0.94,
-                }}
-              >
-                {renderActionIcon(spot.action, spot.isMomentOfCalm, spot.isExit)}
-                <span>{getActionVerb(spot.action, spot.isMomentOfCalm)}</span>
+                <span className="bsn-chalk-verb" style={{ color: accentColor }}>
+                  {verb}
+                </span>
               </span>
-
-              <span
-                style={{
-                  width: '1px',
-                  height: '14px',
-                  backgroundColor: 'rgba(248, 243, 230, 0.28)',
-                }}
+              <span className="bsn-chalk-text">{spot.label}</span>
+              <svg
+                className="bsn-chalk-underline"
+                viewBox="0 0 160 12"
+                preserveAspectRatio="none"
                 aria-hidden="true"
-              />
-
-              <span
-                style={{
-                  fontFamily: spot.isNearest ? "'Caveat', cursive" : "'Inter', sans-serif",
-                  fontSize: spot.isNearest ? '20px' : '12px',
-                  fontWeight: spot.isNearest ? 700 : 500,
-                  lineHeight: 1.05,
-                  color: '#faf5ea',
-                  textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
-                }}
               >
-                {spot.label}
-              </span>
-
-              {spot.isNearest && (
-                <svg
-                  className="bsn-chalk-underline"
-                  viewBox="0 0 160 12"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M 4 7 Q 42 2, 82 6 T 156 5"
-                    fill="none"
-                    stroke={accentColor}
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    opacity="0.92"
-                  />
-                  <path
-                    d="M 16 10 Q 75 7, 144 9"
-                    fill="none"
-                    stroke={accentColor}
-                    strokeWidth="1.1"
-                    strokeLinecap="round"
-                    strokeDasharray="5 4"
-                    opacity="0.65"
-                  />
-                </svg>
-              )}
+                <path
+                  d="M 4 7 Q 42 2, 82 6 T 156 5"
+                  fill="none"
+                  stroke={accentColor}
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  opacity="0.9"
+                />
+                <path
+                  d="M 16 10 Q 75 7, 144 9"
+                  fill="none"
+                  stroke={accentColor}
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                  strokeDasharray="5 4"
+                  opacity="0.6"
+                />
+              </svg>
             </span>
+
+            <svg className="bsn-chalk-leader" viewBox="0 0 48 54" aria-hidden="true">
+              <path
+                d="M 24 52 C 16 40, 32 28, 24 4"
+                fill="none"
+                stroke={accentColor}
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+              <path
+                d="M 24 52 C 30 38, 18 28, 25 6"
+                fill="none"
+                stroke={accentColor}
+                strokeWidth="0.9"
+                strokeLinecap="round"
+                strokeDasharray="5 5"
+                opacity="0.5"
+              />
+            </svg>
+
+            <svg className="bsn-chalk-ring" viewBox="0 0 22 22" aria-hidden="true">
+              <circle
+                cx="11"
+                cy="11"
+                r="8.6"
+                fill="none"
+                stroke={accentColor}
+                strokeWidth="1.5"
+                strokeDasharray="6.5 4.5"
+                strokeLinecap="round"
+              />
+              <circle
+                cx="11"
+                cy="11"
+                r="8.6"
+                fill="none"
+                stroke={accentColor}
+                strokeWidth="0.8"
+                strokeDasharray="2 6"
+                strokeLinecap="round"
+                opacity="0.5"
+                transform="rotate(-8 11 11)"
+              />
+            </svg>
+
+            {!spot.isNearest && (
+              <span className="bsn-chalk-quiet" data-label={spot.label} aria-hidden="true" />
+            )}
           </button>
         );
       })}

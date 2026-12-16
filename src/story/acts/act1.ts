@@ -5,7 +5,7 @@ export const act1Script: ActScript = {
   title: 'Side A: October Static',
   subtitle: "Peyton's Bedroom & Autumn Driveway",
   epigraph:
-    'Every cassette remembers the thumb that stopped it—and every town like this keeps its ghosts on the B-side.',
+    'Every cassette remembers the thumb that stopped it. Towns like Gray Harbor just bury theirs on the B-side.',
   initialObjective:
     "Check your room and driveway, then talk to Jude by the 1963 Mercury Comet before tonight's showcase.",
   defaultTrack: 'october_static',
@@ -95,11 +95,11 @@ export const act1Script: ActScript = {
     trackId: 'october_static',
     durationSeconds: 26,
     lines: [
-      'The hood steel is still warm where the late October sun hit the clearcoat, even as the harbor wind turns sharp enough to smell like salt and burnt cedar.',
-      'Birch leaves keep dropping onto the windshield wipers in slow amber ticks—nature trying to keep time at ninety-two beats per minute.',
-      'From the porch roof down to the gravel, nothing in Gray Harbor moves until you make it. For sixteen days since Mara vanished, the whole town has felt like a needle stuck in the run-out groove.',
-      "Behind your ribcage, Mom's old open-D tuning hums like copper wire pulled tight. If you breathe out slowly enough, the static between your temples almost sounds like music instead of warning.",
-      'Five minutes of peace before you climb back into the noise. Five minutes where nobody leaves.',
+      'The hood steel is still warm where late sun caught the clearcoat, even with harbor wind cutting in off the sound like salt and wet cedar.',
+      'Birch leaves drop onto the wipers in slow amber ticks—nature trying to keep ninety-two BPM on a busted metronome.',
+      'Sixteen days since Mara vanished, and the whole block feels stuck between songs. Nobody on Gray Harbor Drive moves unless you push them.',
+      "Under your ribs, Mom's open-D chord sits quiet like copper wire. Breathe out slow enough and the hum behind your eyes stops sounding like a siren.",
+      'Five minutes before the noise starts up again. Five minutes where nobody packs a bag.',
     ],
   },
 
@@ -112,11 +112,11 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'vulnerable',
       cameraFocus: 'hotspot',
-      text: "Mom's Dual 1219 sits on the milk-crate shelf like an altar nobody dared unplug. Even the strobe dots on the platter edge still glow amber in the corner dusk.",
+      text: "Mom's Dual 1219 still sits on the milk-crate shelf like nobody had the guts to unplug it. Strobe dots on the platter rim glow dull amber against the dust.",
       options: [
         {
           id: 'turntable_opt_play',
-          text: 'Drop the needle onto Elena’s 1989 7-inch ("Cedar & Gold").',
+          text: 'Flip the 1989 7-inch ("Cedar & Gold") to Side B and drop the needle.',
           condition: { notFlag: 'flag_act1_vinyl_shattered' },
           effects: {
             unlockVinyl: 'moms_vinyl',
@@ -127,20 +127,31 @@ export const act1Script: ActScript = {
           nextNodeId: 'turntable_play_intact',
         },
         {
+          id: 'turntable_opt_sleeve_note',
+          text: "Slide out the inner sleeve and trace Elena's handwritten note.",
+          condition: { notFlag: 'flag_act1_vinyl_shattered' },
+          effects: {
+            addClue: 'clue_elena_bside_note',
+            playSfx: 'page_turn',
+            setFlag: { flag_act1_read_elena_note: true },
+          },
+          nextNodeId: 'turntable_sleeve_note',
+        },
+        {
           id: 'turntable_opt_memory',
-          text: 'Run your thumb across the walnut plinth and leave the needle parked.',
+          text: 'Leave the tonearm parked. Rest your palm on the walnut plinth.',
           condition: { notFlag: 'flag_act1_vinyl_shattered' },
           nextNodeId: 'turntable_memory_intact',
         },
         {
           id: 'turntable_opt_shattered_look',
-          text: 'Kneel beside the shattered halves of "Cedar & Gold."',
+          text: 'Look at the shattered halves of "Cedar & Gold" on the mat.',
           condition: { flag: 'flag_act1_vinyl_shattered' },
           nextNodeId: 'turntable_shattered_grief',
         },
         {
           id: 'turntable_opt_shattered_leave',
-          text: 'Shut the dust cover. You cannot look at it right now.',
+          text: 'Drop the dust cover. Not right now.',
           condition: { flag: 'flag_act1_vinyl_shattered' },
           nextNodeId: null,
         },
@@ -151,7 +162,7 @@ export const act1Script: ActScript = {
       id: 'turntable_play_intact',
       speaker: 'peyton',
       mood: 'warm',
-      text: 'Two seconds of warm dust crackle, then that unhurried acoustic G chord blooms out of the speakers. Mom used to sit cross-legged right here with my tiny fingers pinned to the fretboard, swearing a callous was just armor you grew yourself.',
+      text: 'I lift the 45 off the felt, flip it past the radio-clean A-side, and cue the groove. Two seconds of dust crackle, then that loose acoustic G chord fills the bedroom. Mom used to sit cross-legged right here, pressing my kid fingers onto the strings until I stopped flinching—swearing callouses were just armor you grew yourself.',
       nextNodeId: 'turntable_play_intact_2',
     },
 
@@ -159,7 +170,23 @@ export const act1Script: ActScript = {
       id: 'turntable_play_intact_2',
       speaker: 'peyton',
       mood: 'guarded',
-      text: 'Only three hundred copies of this single ever left the pressing plant in Portland. Everyone else in Gray Harbor forgot Elena Mercer played guitar before she became a hospital chart. I kept the B-side clean.',
+      text: "Three hundred copies out of a Portland pressing plant, September '89. Everyone in Gray Harbor forgot Elena Mercer played guitar before she became a hospital chart. Side A was for the label scouts. Side B is ours.",
+      nextNodeId: null,
+    },
+
+    turntable_sleeve_note: {
+      id: 'turntable_sleeve_note',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      text: "The cream paper sleeve is soft as old flannel at the thumb notch. Inside the seam, Mom's blue fountain-pen cursive slants beside a stamped date—9/17/89—and a jagged star Mara later traced over in silver ink.",
+      nextNodeId: 'turntable_sleeve_note_2',
+    },
+
+    turntable_sleeve_note_2: {
+      id: 'turntable_sleeve_note_2',
+      speaker: 'peyton',
+      mood: 'warm',
+      text: "\"'Side A is the life they expect you to play clean. Side B is every crooked chord you kept alive in the dark. Don't let Cross shelve the tape, Pey—or anybody else. —E.'\" Even from sixteen years back, her handwriting still reads like a dare.",
       nextNodeId: null,
     },
 
@@ -167,7 +194,7 @@ export const act1Script: ActScript = {
       id: 'turntable_memory_intact',
       speaker: 'peyton',
       mood: 'neutral',
-      text: 'You can still see the faint white ring where she set her mug of burnt French roast while transcribing chords off cassette. Back then, the worst thing that could happen was a worn stylus.',
+      text: 'Faint white ring in the walnut where she parked her mug of burnt French roast while transcribing chords off cassette. Back then, the worst crisis in this room was a worn-out stylus.',
       nextNodeId: null,
     },
 
@@ -175,7 +202,7 @@ export const act1Script: ActScript = {
       id: 'turntable_shattered_grief',
       speaker: 'peyton',
       mood: 'desperate',
-      text: "The black vinyl split clean across the third verse—right where Mom laughs under her breath before the bridge. You can't glue a groove back together. The needle would just bleed out across the seam.",
+      text: "The black wax snapped straight through the third verse—right where Mom laughs under her breath before the bridge. You can't superglue a groove. The needle would just tear itself apart on the seam.",
       nextNodeId: 'turntable_shattered_grief_2',
     },
 
@@ -183,7 +210,7 @@ export const act1Script: ActScript = {
       id: 'turntable_shattered_grief_2',
       speaker: 'peyton',
       mood: 'vulnerable',
-      text: "My temples give a sharp, metallic pinch—like a Walkman capstan straining against slack tape. If I rewind back to the driveway before Jude's elbow caught the sleeve... I don't have to leave her in pieces.",
+      text: "Behind my eyes, a sharp metallic pinch tightens like a Walkman capstan fighting slack tape. If I rewind back to the driveway before Jude's elbow clipped the sleeve... I don't have to leave her in pieces.",
       nextNodeId: null,
     },
 
@@ -195,7 +222,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'guarded',
       cameraFocus: 'hotspot',
-      text: 'Charcoal dust blackens the plaster beside my headboard—tangled power lines, battered Strat headstocks, and five thick block letters I ground into the wall at sixteen: PEOPLE ALWAYS LEAVE.',
+      text: 'Charcoal dust stains the plaster beside my headboard—tangled power lines, battered Strat headstocks, and five blocky letters I ground into the wall at sixteen: PEOPLE ALWAYS LEAVE.',
       options: [
         {
           id: 'sketch_wall_trace_mara',
@@ -214,7 +241,7 @@ export const act1Script: ActScript = {
       id: 'sketch_wall_mara',
       speaker: 'peyton',
       mood: 'vulnerable',
-      text: "Mara hated that slogan. Every time she crashed on my floor after a terrible gig, she'd draw a tiny middle finger next to the E in LEAVE with eyeliner. Sixteen days since her teal van turned up locked at the north pier, and her eyeliner's still on my sink.",
+      text: "Mara hated that slogan. Every time she crashed on my floor after a terrible show, she'd draw a tiny middle finger next to the E in LEAVE with waterproof eyeliner. Sixteen days since her teal van turned up locked at the north pier, and her eyeliner's still sitting on my sink.",
       nextNodeId: null,
     },
 
@@ -222,7 +249,7 @@ export const act1Script: ActScript = {
       id: 'sketch_wall_inventory',
       speaker: 'peyton',
       mood: 'angry',
-      text: "Mom went first, quiet as a tape running past the leader. Dad packed a suitcase for Chicago and started mailing guilt by certified check. Now Mara's gone, and Jude can't even look me in the eye without flinching. Maybe it isn't cynicism if the math keeps checking out.",
+      text: "Mom went first—quiet as tape running off the reel. Dad packed for Chicago and started mailing guilt by certified check. Now Mara's gone, and Jude can't look me in the face without flinching. It's not cynicism if the math keeps checking out.",
       nextNodeId: null,
     },
 
@@ -238,7 +265,7 @@ export const act1Script: ActScript = {
         unlockSketch: 'sketch_broken_vinyl',
         playSfx: 'walkman_click',
       },
-      text: "Mom's silver 1984 Sony Walkman rests on my desk blotter, hairline crack across the cassette window, chrome REW button worn down to dull brass. Even with no batteries in it, picking it up sends a cold copper hum straight behind my eyes.",
+      text: "Mom's silver 1984 Sony Walkman sits on my blotter, hairline crack across the cassette window, chrome REW button rubbed down to brass. Even with empty battery springs, picking it up sends a cold copper hum straight behind my eyes.",
       options: [
         {
           id: 'walkman_opt_headache',
@@ -257,7 +284,7 @@ export const act1Script: ActScript = {
       id: 'walkman_rewind_tease',
       speaker: 'peyton',
       mood: 'desperate',
-      text: "A sharp click—and for half a heartbeat the autumn wind outside my window inhales backward. Ever since the night Mara disappeared, whenever something breaks that shouldn't break, I can feel the whole world waiting on [R] like slack magnetic ribbon.",
+      text: "A sharp click—and for half a beat the wind outside my window inhales backward. Ever since the night Mara vanished, whenever something breaks that shouldn't, I feel the whole block waiting on [R] like slack tape.",
       nextNodeId: 'walkman_warning',
     },
 
@@ -265,7 +292,7 @@ export const act1Script: ActScript = {
       id: 'walkman_label',
       speaker: 'peyton',
       mood: 'vulnerable',
-      text: "Mom's cursive in faded blue Sharpie: 'Peyton — nothing rewinds for free. Pull too hard and the oxide flakes off the tape.' I thought she meant my old Pearl Jam bootlegs. Lately I'm not so sure.",
+      text: "Mom's blue Sharpie inside the battery door: 'Peyton — nothing rewinds for free. Pull too hard and the oxide flakes off.' I used to think she meant my Pearl Jam bootlegs.",
       nextNodeId: 'walkman_warning',
     },
 
@@ -273,7 +300,7 @@ export const act1Script: ActScript = {
       id: 'walkman_warning',
       speaker: 'peyton',
       mood: 'neutral',
-      text: "I slip the Walkman into my jacket pocket anyway. In Gray Harbor, you don't turn down a second take when the first one draws blood.",
+      text: 'I shove the Walkman into my jacket pocket anyway. Out here, nobody turns down a second take.',
       nextNodeId: null,
     },
 
@@ -288,7 +315,7 @@ export const act1Script: ActScript = {
       autoEffects: {
         addClue: 'clue_mara_bside_note',
       },
-      text: "A green plastic dairy crate overflowing with Pacific Northwest 7-inches—Static Choir, Glass Marigold, Harbor & Pine—plus sleeves held together with duct tape and safety pins.",
+      text: 'A green dairy crate jammed with Pacific Northwest 7-inches—Static Choir, Glass Marigold, Harbor & Pine—sleeves held together with duct tape and safety pins.',
       nextNodeId: 'vinyl_crate_detail',
     },
 
@@ -296,7 +323,7 @@ export const act1Script: ActScript = {
       id: 'vinyl_crate_detail',
       speaker: 'peyton',
       mood: 'vulnerable',
-      text: "Half of these have Mara's crooked ink stars scrawled in the corner: 'B-side clears the A-side by a mile, fight me —M.' Right at the front sits Mom's 'Cedar & Gold' sleeve, tucked beside my gig bag so I'd have something of hers in the car tonight.",
+      text: "Half of them have Mara's crooked ink stars in the corner: 'B-side clears the A-side by a mile, fight me —M.' Right up front sits Mom's 'Cedar & Gold' 7-inch, tucked beside my gig bag for tonight.",
       nextNodeId: null,
     },
 
@@ -306,38 +333,144 @@ export const act1Script: ActScript = {
     voicemail_entry: {
       id: 'voicemail_entry',
       speaker: 'peyton',
-      mood: 'angry',
+      mood: 'guarded',
       cameraFocus: 'hotspot',
-      text: 'The red LED on the answering machine blinks three times, pauses, blinks three times. Chicago area code. My stomach tightens before I even touch play.',
+      text: "Dad's beige Panasonic answering machine sits by my lamp, microcassette window scuffed cloudy. The 312 area code never changes—only how long I let it blink.",
       options: [
         {
           id: 'voicemail_opt_listen',
-          text: 'Hit PLAY. Hear what Richard Vance has to say from eight hundred miles away.',
+          text: 'Hit PLAY on the three blinking Chicago messages.',
+          condition: { notFlag: 'flag_act1_erased_voicemails' },
           effects: { playSfx: 'ink_click' },
-          nextNodeId: 'voicemail_play_msg',
+          nextNodeId: 'voicemail_msg_1',
         },
         {
           id: 'voicemail_opt_skip',
-          text: 'Hold ERASE for half a second—then pull your finger back.',
+          text: 'Leave the red LED blinking and step away.',
+          condition: { notFlag: 'flag_act1_erased_voicemails' },
+          nextNodeId: 'voicemail_skip_msg',
+        },
+        {
+          id: 'voicemail_opt_erased_check',
+          text: 'Tap PLAY on the erased cassette.',
+          condition: { flag: 'flag_act1_erased_voicemails' },
+          effects: { playSfx: 'walkman_click' },
+          nextNodeId: 'voicemail_erased_aftermath',
+        },
+        {
+          id: 'voicemail_opt_erased_leave',
+          text: 'Leave the silent machine alone.',
+          condition: { flag: 'flag_act1_erased_voicemails' },
+          nextNodeId: null,
+        },
+      ],
+    },
+
+    voicemail_msg_1: {
+      id: 'voicemail_msg_1',
+      speaker: 'narrator',
+      speakerLabel: 'Voicemail #1 — Oct 2, 10:47 PM (Chicago)',
+      mood: 'neutral',
+      text: '"[BEEP] Hey, Pey, it\'s Dad. Just landed at O\'Hare—sorry I missed your, uh, nineteenth? Wait, no, that was September. Anyway, saw the electric bill hit autopay twice. I\'ll fly out once Q3 wraps, okay? Don\'t let the porch gutter freeze before I get there."',
+      options: [
+        {
+          id: 'voicemail_m1_next',
+          text: 'Hit NEXT. Play message two (Oct 9).',
+          effects: { playSfx: 'ink_click' },
+          nextNodeId: 'voicemail_msg_2',
+        },
+        {
+          id: 'voicemail_m1_stop',
+          text: "Hit STOP. That's enough Dad for one night.",
           nextNodeId: 'voicemail_skip_msg',
         },
       ],
     },
 
-    voicemail_play_msg: {
-      id: 'voicemail_play_msg',
+    voicemail_msg_2: {
+      id: 'voicemail_msg_2',
       speaker: 'narrator',
-      speakerLabel: 'Voicemail — Richard Vance (Chicago)',
+      speakerLabel: 'Voicemail #2 — Oct 9, 4:15 PM (Chicago)',
       mood: 'neutral',
-      text: '"Peyton, hey. It\'s Dad. Look, the realtor in Gray Harbor called my office about the lease notice, and I—I know we haven\'t talked since August, but if you\'d just let me wire the deposit for a studio near Evanston, you wouldn\'t have to stay in that damp house alone..."',
-      nextNodeId: 'voicemail_peyton_react',
+      text: '"[BEEP] Peyton, pick up if you\'re home. A neighbor texted me that Mara\'s van turned up empty down at the pier—look, I know she\'s your best friend, kiddo, and I\'m sorry. Just... lock the deadbolt and let me wire you grocery money so you\'re not wandering Harbor Row at night."',
+      nextNodeId: 'voicemail_msg_2_react',
     },
 
-    voicemail_peyton_react: {
-      id: 'voicemail_peyton_react',
+    voicemail_msg_2_react: {
+      id: 'voicemail_msg_2_react',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      text: 'Two days after Mara vanished and he still couldn\'t get on a plane—just "kiddo" and a wire transfer through copper line. I spent that whole week sleeping with a softball bat by the door and a towel shoved under the draft.',
+      options: [
+        {
+          id: 'voicemail_m2_next',
+          text: 'Hit NEXT. Play message three (Tonight).',
+          effects: { playSfx: 'ink_click' },
+          nextNodeId: 'voicemail_msg_3',
+        },
+        {
+          id: 'voicemail_m2_stop',
+          text: "Hit STOP before tonight's message.",
+          nextNodeId: 'voicemail_skip_msg',
+        },
+      ],
+    },
+
+    voicemail_msg_3: {
+      id: 'voicemail_msg_3',
+      speaker: 'narrator',
+      speakerLabel: 'Voicemail #3 — Tonight, 5:42 PM (Chicago)',
+      mood: 'neutral',
+      text: '"[BEEP] Peyton, hey. The realtor in Gray Harbor called my office about the delinquent lease notice. Look, we haven\'t talked since August, I get it—but if you\'d just let me put down a deposit on a studio in Evanston, you wouldn\'t have to sit in that damp house alone anymore."',
+      nextNodeId: 'voicemail_decision',
+    },
+
+    voicemail_decision: {
+      id: 'voicemail_decision',
       speaker: 'peyton',
       mood: 'angry',
-      text: "Notice how he calls it 'that damp house,' like Mom didn't spend twelve winters painting the baseboards marigold yellow. He thinks abandonment is a real estate problem you fix with a cashier's check.",
+      text: "'That damp house.' Like Mom didn't spend twelve winters painting the baseboards marigold yellow. He treats walking out like a lease transfer you fix with a cashier's check—and somehow the worst part is my thumb still hovers over the plastic.",
+      options: [
+        {
+          id: 'voicemail_opt_save',
+          text: 'Save the messages. Leave his voice on the tape.',
+          effects: {
+            setFlag: { flag_act1_saved_voicemails: true },
+            clearFlags: ['flag_act1_erased_voicemails'],
+            playSfx: 'ink_click',
+            showConsequence:
+              "You saved Dad's three Chicago voicemails—keeping the static rather than letting the house go dead quiet.",
+          },
+          nextNodeId: 'voicemail_saved_react',
+        },
+        {
+          id: 'voicemail_opt_erase',
+          text: 'Hold ERASE. Wipe Chicago off the reel.',
+          effects: {
+            setFlag: { flag_act1_erased_voicemails: true },
+            clearFlags: ['flag_act1_saved_voicemails'],
+            playSfx: 'walkman_click',
+            showConsequence:
+              'You erased all three voicemails. If Richard Vance wants a daughter in Gray Harbor, he can drive out himself.',
+          },
+          nextNodeId: 'voicemail_erased_react',
+        },
+      ],
+    },
+
+    voicemail_saved_react: {
+      id: 'voicemail_saved_react',
+      speaker: 'peyton',
+      mood: 'vulnerable',
+      text: "I tap SAVE and let the red LED settle back to a steady blink. Pathetic, maybe—hoarding three excuses in a plastic box just so the hallway doesn't feel completely dead when I lock up.",
+      nextNodeId: null,
+    },
+
+    voicemail_erased_react: {
+      id: 'voicemail_erased_react',
+      speaker: 'peyton',
+      mood: 'angry',
+      text: 'Two seconds of high-speed tape hiss, then a hard mechanical clunk. Zero messages. My chest feels lighter and hollower at the exact same time.',
       nextNodeId: null,
     },
 
@@ -345,7 +478,15 @@ export const act1Script: ActScript = {
       id: 'voicemail_skip_msg',
       speaker: 'peyton',
       mood: 'guarded',
-      text: "I leave the red light blinking. If I erase it, the quiet in this room gets too loud; if I answer, I'll only say something we can't splice out later.",
+      text: "I pull my hand back. Erase it and the quiet gets too loud; answer it and I'll say something neither of us can splice out later.",
+      nextNodeId: null,
+    },
+
+    voicemail_erased_aftermath: {
+      id: 'voicemail_erased_aftermath',
+      speaker: 'peyton',
+      mood: 'neutral',
+      text: 'Just blank hiss and the click of auto-stop. Nobody from Chicago is coming down Highway 101 tonight.',
       nextNodeId: null,
     },
 
@@ -357,7 +498,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'guarded',
       cameraFocus: 'hotspot',
-      text: "Silvering's peeling along the bottom of the closet mirror. A girl with dark-ringed eyes, chipped black polish, and a faded red flannel stares back like she's already spoiling for a fight.",
+      text: "Silvering's peeling along the bottom edge of the closet mirror. A nineteen-year-old with dark-ringed eyes, chipped black polish, and faded red flannel glares back like she's already spoiling for a fight.",
       nextNodeId: 'closet_mirror_jacket',
     },
 
@@ -365,7 +506,7 @@ export const act1Script: ActScript = {
       id: 'closet_mirror_jacket',
       speaker: 'peyton',
       mood: 'warm',
-      text: "Hanging beside it is Mom's 1988 moto jacket—heavy cowhide, frayed crimson lining, safety pins holding a faded CBGB patch over the pocket. When I zip it up, my shoulders sit an inch higher. Armor doesn't fix anything, sure. Still keeps the wind out.",
+      text: "Beside it hangs Mom's '88 moto jacket—heavy cowhide, frayed crimson lining, safety pins over a bleached CBGB patch. Zipping it up pulls my shoulders an inch straighter. Doesn't fix a damn thing, sure. Keeps the coastal wind out, though.",
       nextNodeId: null,
     },
 
@@ -381,7 +522,7 @@ export const act1Script: ActScript = {
         addClue: 'clue_julian_buyout',
         playSfx: 'page_turn',
       },
-      text: "Masking-taped above my amp stack: a neon-pink Xerox flyer for tonight's 9 PM Open Mic & Showcase at The Static Room. Sloane scrawled a postscript across the bottom in red felt-tip.",
+      text: "Masking-taped above my amp stack: a neon-pink Xerox flyer for tonight's 9 PM showcase at The Static Room. Sloane slashed a postscript across the bottom in red felt-tip.",
       nextNodeId: 'gig_flyer_note',
     },
 
@@ -389,7 +530,7 @@ export const act1Script: ActScript = {
       id: 'gig_flyer_note',
       speaker: 'peyton',
       mood: 'angry',
-      text: "'P — Julian Cross is hanging around Cole's office tonight with a buyout offer for the club AND the 91.7 tape vault. Don't bail on soundcheck. —S.' Great. A vulture in a tailored wool coat waiting to buy the only room in town that still smells like honest feedback.",
+      text: "'P — Julian Cross is hanging around Cole's office tonight with a buyout for the club AND the 91.7 tape vault. Don't bail on soundcheck. —S.' Awesome. A vulture in a wool overcoat trying to flip the only room in town that still smells like honest feedback.",
       nextNodeId: null,
     },
 
@@ -401,7 +542,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'vulnerable',
       cameraFocus: 'hotspot',
-      text: "Jude's battered denim jacket is still slung over my desk chair, crooked Replacements patch fraying at the shoulder. When I brush past it, it smells like clove cigarettes, rain off the Sound, and copper bass strings.",
+      text: "Jude's beat-up denim jacket is still slung over my desk chair, crooked Replacements patch fraying off the shoulder. Walking past it hits you with clove smoke, salt rain, and copper bass strings.",
       nextNodeId: 'jude_jacket_2',
     },
 
@@ -409,7 +550,7 @@ export const act1Script: ActScript = {
       id: 'jude_jacket_2',
       speaker: 'peyton',
       mood: 'guarded',
-      text: "He dropped it here at two in the morning the night Mara's van went missing, knuckles split open, refusing to tell me who he swung at. Four days of radio silence later, he shows up leaning on my car like nothing bled.",
+      text: "He dropped it here at two in the morning the night Mara's van went missing, knuckles split open, refusing to tell me who he swung at. Four days of radio silence later, he shows up leaning on my fender like we just got back from coffee.",
       nextNodeId: null,
     },
 
@@ -426,7 +567,7 @@ export const act1Script: ActScript = {
         setFlag: { flag_act1_checked_mailbox: true },
         playSfx: 'page_turn',
       },
-      text: 'The tin mailbox hinge shrieks like bad feedback. Inside, wedged under a stack of hardware-store circulars, sits an envelope stamped in ugly red ink: FINAL NOTICE — DELINQUENT RENT / 14 DAYS TO VACATE.',
+      text: 'The tin mailbox hinge shrieks like bad feedback. Wedged under hardware-store circulars sits an envelope stamped in ugly red ink: FINAL NOTICE — DELINQUENT RENT / 14 DAYS TO VACATE.',
       nextNodeId: 'mailbox_pawn_corner',
     },
 
@@ -434,7 +575,7 @@ export const act1Script: ActScript = {
       id: 'mailbox_pawn_corner',
       speaker: 'peyton',
       mood: 'angry',
-      text: "Wait—tucked behind the notice is a torn window-envelope from Tidewater Pawn & Music down on Harbor Row, half-crumpled and shoved in by mistake. Somebody around here has been pawning gear and hiding the paper trail.",
+      text: "Wait—stuck behind the notice is a torn window-envelope from Tidewater Pawn & Music down on Harbor Row, crumpled up and shoved in by mistake. Somebody's been pawning gear and hiding the receipt trail.",
       nextNodeId: null,
     },
 
@@ -450,7 +591,7 @@ export const act1Script: ActScript = {
         unlockSketch: 'sketch_1963_comet',
         playSfx: 'page_turn',
       },
-      text: 'I hop up onto the warm red steel of the Comet hood, pull my sketchbook across my knees, and let the charcoal catch the chrome grille and the amber birch trees behind it.',
+      text: 'I hop onto the warm red hood of the Comet, pull my sketchbook across my knees, and let the charcoal catch the chrome grille and the amber birches behind it.',
       nextNodeId: null,
     },
 
@@ -465,7 +606,7 @@ export const act1Script: ActScript = {
       autoEffects: {
         captureRewindCheckpoint: true,
       },
-      text: "Jude pushes off the Comet's chrome bumper, hands jammed deep in his hoodie pockets, dark curls damp from harbor mist. \"Look—before you start swinging, Peyton, I made it before seven. We're still playing tonight.\"",
+      text: "Jude pushes off the Comet's chrome bumper, hands buried in his hoodie, dark curls damp from the harbor mist. \"Before you start swinging, Pey—I made it before seven. We're still playing tonight.\"",
       options: [
         {
           id: 'jude_opt_rewind_catch',
@@ -544,7 +685,7 @@ export const act1Script: ActScript = {
       id: 'jude_arg_mara',
       speaker: 'jude',
       mood: 'angry',
-      text: '"You think I\'m not tearing my own head off over Mara?" His voice cracks harder than he meant. "Everybody in Gray Harbor thinks I know what happened on that pier just because I was the last one seen near her van!"',
+      text: '"You think I\'m not losing my mind over Mara?" His voice cracks harder than he meant. "Half of Gray Harbor thinks I know what happened on that pier just because I was the last one near her van!"',
       nextNodeId: 'jude_arg_escalate',
     },
 
@@ -552,7 +693,7 @@ export const act1Script: ActScript = {
       id: 'jude_arg_rig',
       speaker: 'jude',
       mood: 'guarded',
-      text: '"I\'ll borrow Cole\'s backup head at the club—it\'s fine." He won\'t meet my eyes, rubbing the healed split across his right knuckles. "Can we not do an interrogation in your driveway? My gear\'s my problem."',
+      text: '"I\'ll borrow Cole\'s backup head at the club—it\'s handled." He won\'t look at me, rubbing the scabbed split across his right knuckles. "Can we skip the driveway cross-examination? My gear\'s my problem."',
       nextNodeId: 'jude_arg_escalate',
     },
 
@@ -560,7 +701,7 @@ export const act1Script: ActScript = {
       id: 'jude_arg_escalate',
       speaker: 'peyton',
       mood: 'angry',
-      text: '"Stop making it look like a getaway, then! Every time someone in this town gets cornered, they pack a bag or vanish—and you left your jacket on my chair like an alibi!" I shift the gig bag and Mom\'s 7-inch crate against my hip to block the door.',
+      text: '"Then quit acting like you\'re skipping town! Everybody in Gray Harbor gets cornered and vanishes—and you left your jacket on my chair like a goodbye note!" I hike my gig bag and Mom\'s 7-inch crate against my hip to block his door.',
       nextNodeId: 'jude_arg_peak',
     },
 
@@ -568,7 +709,7 @@ export const act1Script: ActScript = {
       id: 'jude_arg_peak',
       speaker: 'jude',
       mood: 'desperate',
-      text: '"I\'m not running, Peyton, just let me—" Jude steps past the fender to grab his bass case, misjudges the space, and his elbow slams straight toward the record sleeve tucked under my arm—',
+      text: '"I\'m not running, Peyton, get out of the—" Jude lunges past the fender for his bass case, misjudges the gap, and his elbow clips straight toward the record sleeve under my arm—',
       options: [
         {
           id: 'jude_peak_rewind_catch',
@@ -615,7 +756,7 @@ export const act1Script: ActScript = {
         showConsequence:
           "Elena's 1989 vinyl shattered on the gravel—and Jude dropped a Tidewater Pawn ticket.",
       },
-      text: "The cardboard sleeve slips free and strikes the driveway edge-first. A sickening, brittle crack snaps through the autumn air. Black fragments of Elena's 1989 single scatter across the gravel beside a crumpled pink receipt that fluttered out of Jude's cuff: TIDEWATER PAWN & MUSIC — AMPEG B-15N PORTAFLEX — $340.00.",
+      text: "The cardboard sleeve slips and hits the driveway edge-first. A brittle, sickening snap cuts through the yard. Black pieces of Elena's 1989 single scatter across the gravel beside a crumpled pink receipt that fluttered out of Jude's cuff: TIDEWATER PAWN & MUSIC — AMPEG B-15N PORTAFLEX — $340.00.",
       nextNodeId: 'jude_after_shatter',
     },
 
@@ -624,7 +765,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'desperate',
       cameraFocus: 'peyton',
-      text: "My throat locks shut. Thirty-seven years intact, and now Mom's voice is lying in black splinters by a tire iron. Behind my eyes, the Walkman-capstan ache flares white-hot—screaming that one press of [R] Rewind could pull those two seconds back.",
+      text: "My throat locks up. Thirty-seven years intact, and Mom's voice is lying in black splinters next to a tire iron. Behind my eyes, the Walkman-capstan ache flares white-hot—two seconds begging to be pulled back with [R] Rewind.",
       options: [
         {
           id: 'jude_opt_force_confront_now',
@@ -648,7 +789,7 @@ export const act1Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: '"Peyton... God, I\'m sorry. I didn\'t mean to break your mom\'s record, I swear." His shoulders fold inward as he stares at the Tidewater Pawn slip in your fist. "Give me the ticket back. Please. If Cole finds out I don\'t have my rig—"',
+      text: '"Peyton... shit, I\'m sorry. I didn\'t mean to hit the sleeve, I swear." He stares at the Tidewater Pawn slip clenched in your fist, shoulders caving. "Give me that back. Please. If Cole finds out I don\'t have a rig—"',
       nextNodeId: 'jude_debt_confession',
     },
 
@@ -657,7 +798,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'guarded',
       cameraFocus: 'peyton',
-      text: 'I whip the sleeve back against my chest a split-second before his elbow swings through empty air. Mom’s 1989 pressing stays whole. With my free hand, I pluck the pink Tidewater Pawn slip straight out of his hoodie pocket before he can jam it deeper.',
+      text: 'I yank the sleeve against my chest a split-second before his elbow swings through empty air. Mom’s 1989 pressing stays whole. With my free hand, I snag the pink Tidewater Pawn slip straight out of his hoodie pocket before he can bury it.',
       options: [
         {
           id: 'jude_rewind_gentle',
@@ -685,7 +826,7 @@ export const act1Script: ActScript = {
       speaker: 'jude',
       mood: 'vulnerable',
       cameraFocus: 'jude',
-      text: 'Jude blinks hard, thrown off balance by the record still safe in my hands and the quiet in my voice. For the first time in four days, his jaw unclenches.',
+      text: 'Jude blinks hard—thrown by the intact record in my hands and the quiet in my voice. For the first time in four days, his jaw unclenches.',
       nextNodeId: 'jude_debt_confession',
     },
 
@@ -694,7 +835,7 @@ export const act1Script: ActScript = {
       speaker: 'jude',
       mood: 'angry',
       cameraFocus: 'jude',
-      text: 'Jude flinches like I caught him under a spotlight, staring from the intact vinyl to the pawn receipt. "How the hell did you—look, keep your voice down, okay? Your neighbor\'s porch light is on."',
+      text: 'Jude flinches like he just walked into a stage floodlight, eyes darting from the intact vinyl to the pawn slip. "How the hell did you—keep your voice down, okay? Your neighbor\'s porch light is on."',
       nextNodeId: 'jude_debt_confession',
     },
 
@@ -703,7 +844,7 @@ export const act1Script: ActScript = {
       speaker: 'jude',
       mood: 'desperate',
       cameraFocus: 'jude',
-      text: '"Tuesday night, right before Mara went to the pier, two of Julian Cross\'s debt runners boxed me in behind the lockup. They said I owed three-forty in back storage fees—and if I didn\'t pay by midnight, they\'d seize the band\'s tapes and Mara\'s van." He drags a hand over his face. "So I pawned the Ampeg. I thought I\'d buy us time."',
+      text: '"Tuesday night, right before Mara went to the pier, two of Julian Cross\'s debt runners boxed me in behind the lockup. Said I owed three-forty in back storage—pay by midnight or they seize the band\'s tapes and Mara\'s van." He drags a palm down his face. "So I pawned the Ampeg. Thought I was buying us a week."',
       nextNodeId: 'jude_debt_confession_2',
     },
 
@@ -711,7 +852,7 @@ export const act1Script: ActScript = {
       id: 'jude_debt_confession_2',
       speaker: 'jude',
       mood: 'vulnerable',
-      text: '"Now Mara\'s gone anyway, my amp\'s sitting under fluorescent lights on Harbor Row, and if Cole hears I\'m broke and compromised before tonight\'s showcase, he\'ll kick me off the bill—or cut the set entirely."',
+      text: '"Now Mara\'s gone anyway, my amp\'s sitting under fluorescent lights on Harbor Row, and if Cole finds out I\'m broke and compromised before soundcheck, he\'ll boot us off the bill."',
       nextNodeId: 'jude_major_choice',
     },
 
@@ -720,7 +861,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'guarded',
       cameraFocus: 'peyton',
-      text: "The Mercury Comet ticks softly as it cools. Cole's waiting at The Static Room with Julian Cross circling the bar—and whatever story we walk through that neon door with is the one we're stuck playing all night.",
+      text: "The Comet's engine ticks as it cools. Cole's waiting at The Static Room with Julian Cross circling the bar—and whatever story we walk through that neon door with is the one we're stuck playing all night.",
       options: [
         {
           id: 'cover_for_jude',
@@ -783,7 +924,7 @@ export const act1Script: ActScript = {
       speaker: 'jude',
       mood: 'warm',
       cameraFocus: 'jude',
-      text: 'Jude lets out a long, ragged breath and taps his forehead lightly against the Comet’s roof rail. "Thanks, Pey. Really. I’ll pay you back for everything—and we’ll find out what Cross had to do with Tuesday night. Just... let’s get out of this driveway."',
+      text: 'Jude blows out a ragged breath and taps his forehead against the Comet’s roof rail. "Thanks, Pey. Really. I’ll pay you back for all of it—and we’ll figure out what Cross did Tuesday night. Just... let’s get out of this driveway."',
       nextNodeId: null,
     },
 
@@ -792,7 +933,7 @@ export const act1Script: ActScript = {
       speaker: 'jude',
       mood: 'angry',
       cameraFocus: 'jude',
-      text: '"Fine. Have it your way, Vance—put me on trial in front of Cole right before we go on." He slings his gig bag hard over one shoulder, jaw tight. "Just drive. I\'ll say my piece when we get to the club."',
+      text: '"Fine. Have it your way, Vance—put me on trial in front of Cole right before downbeat." He slings his gig bag hard over one shoulder. "Drive. I\'ll say my piece at the club."',
       nextNodeId: null,
     },
 
@@ -800,7 +941,7 @@ export const act1Script: ActScript = {
       id: 'jude_post_cover',
       speaker: 'jude',
       mood: 'guarded',
-      text: '"Blew a power tube on the drive over, borrowed Cole\'s DI box. Simple. You just worry about keeping Julian Cross out of our faces."',
+      text: '"Blew a power tube on the drive over, borrowed Cole\'s DI. Clean and simple. You just keep Julian Cross out of my face."',
       nextNodeId: null,
     },
 
@@ -808,7 +949,7 @@ export const act1Script: ActScript = {
       id: 'jude_post_truth',
       speaker: 'jude',
       mood: 'guarded',
-      text: '"I\'m not bolting. You asked for ugly honesty—you\'re getting it as soon as Cole unlocks the stage door."',
+      text: '"I\'m not bolting. You asked for ugly honesty—you\'ll get it the second Cole unlocks the stage door."',
       nextNodeId: null,
     },
 
@@ -820,7 +961,7 @@ export const act1Script: ActScript = {
       speaker: 'peyton',
       mood: 'neutral',
       cameraFocus: 'wide',
-      text: 'I slide across the cracked red vinyl seat of the Comet, drop my guitar case onto the floorboards, and turn the brass ignition key. The straight-six coughs once, catches, and settles into a low autumn rumble.',
+      text: 'I slide across the cracked red vinyl, drop my guitar case onto the floorboards, and twist the brass key. The straight-six coughs once, catches, and settles into a low autumn rumble.',
       options: [
         {
           id: 'comet_drive_go',

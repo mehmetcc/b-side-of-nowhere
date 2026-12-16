@@ -1,6 +1,18 @@
 import type { AmbientId, SfxId, TrackId } from '../types';
-import { createNoiseBuffer, createVinylCrackleBuffer, playSynthesizedSfx } from './sfx';
+import {
+  createNoiseBuffer,
+  createVinylCrackleBuffer,
+  playSynthesizedSfx,
+  playSurfaceFootstep,
+  type SurfaceKind,
+} from './sfx';
 import { TRACK_ARRANGEMENTS, midiToFreq, type ToneProfile, type TrackArrangement } from './tracks';
+import {
+  initWasmSim,
+  synthWasmGuitarPluck,
+  synthWasmReverbIR,
+  synthWasmTapeCurve,
+} from '../engine/WasmBridge';
 
 type WindowWithWebkitAudio = typeof globalThis & {
   AudioContext?: typeof AudioContext;
@@ -24,6 +36,12 @@ interface ActiveTrackSlot {
 
 interface AmbientCleanup {
   stop: (fadeSeconds: number) => void;
+}
+
+export interface PedalboardState {
+  fuzz: boolean;
+  chorus: boolean;
+  tremolo: boolean;
 }
 
 const LOOKAHEAD_SECONDS = 0.12;
@@ -53,6 +71,38 @@ function createSoftClipCurve(drive = 2.6): Float32Array<ArrayBuffer> {
   return curve;
 }
 
+/**
+ * Harder, asymmetric fuzz-pedal waveshaper curve (positive excursion clips
+ * harder than negative for even-order harmonic "grit").
+ */
+function createFuzzCurve(drive = 6.5): Float32Array<ArrayBuffer> {
+  const samples = 1024;
+  const buffer = new ArrayBuffer(samples * 4);
+  const curve = new Float32Array(buffer);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / samples - 1;
+    const k = x >= 0 ? drive * 1.25 : drive * 0.85;
+    curve[i] = Math.tanh(x * k) / Math.tanh(k);
+  }
+  return curve;
+}
+
+/** Normalizes an arbitrary f32 buffer into an `ArrayBuffer`-backed curve. */
+function asCurve(src: ArrayLike<number>): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(src.length);
+  out.set(src as ArrayLike<number>);
+  return out;
+}
+
+/** Clamps a Karplus-Strong playback-rate ratio to a safe pitch-shift range. */
+function clampGuitarRate(rate: number): number {
+  if (!Number.isFinite(rate)) return 1;
+  return Math.max(0.4, Math.min(4, rate));
+}
+
+/** Standard guitar open-string roots (MIDI): E2 A2 D3 G3 B3 E4. */
+const GUITAR_ROOT_MIDI = [40, 45, 50, 55, 59, 64];
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -68,7 +118,28 @@ export class AudioEngine {
   private crackleBuffer: AudioBuffer | null = null;
   private punkDriveCurve: Float32Array<ArrayBuffer> | null = null;
 
+  // WASM-synthesized caches & live pedalboard FX chain
+  private wasmInitStarted = false;
+  private guitarBuffers: Map<number, AudioBuffer> | null = null;
+  private tapeShaper: WaveShaperNode | null = null;
+  private fuzzShaper: WaveShaperNode | null = null;
+  private fuzzCurve: Float32Array<ArrayBuffer> | null = null;
+  private chorusDelay: DelayNode | null = null;
+  private chorusWet: GainNode | null = null;
+  private chorusFeedback: GainNode | null = null;
+  private chorusLFO: OscillatorNode | null = null;
+  private chorusLfoDepth: GainNode | null = null;
+  private tremoloGain: GainNode | null = null;
+  private tremoloLFO: OscillatorNode | null = null;
+  private tremoloLfoDepth: GainNode | null = null;
+  private reverbSendGain: GainNode | null = null;
+  private reverbConvolver: ConvolverNode | null = null;
+  private reverbWetGain: GainNode | null = null;
+
+  private pedalboard: PedalboardState = { fuzz: false, chorus: false, tremolo: false };
+
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
+  private pendingTimeouts = new Set<ReturnType<typeof setTimeout>>();
   private activeSlot: ActiveTrackSlot | null = null;
   private fadingSlots: ActiveTrackSlot[] = [];
   private currentTrack: TrackId | null = null;
@@ -110,13 +181,15 @@ export class AudioEngine {
       }
     }
 
-    if (this.ctx.state === 'suspended') {
+    const ctx = this.ctx;
+    if (ctx.state === 'suspended') {
       try {
-        await this.ctx.resume();
+        await ctx.resume();
       } catch {
         // Autoplay policies may keep context suspended until next user gesture.
       }
     }
+    if (this.ctx !== ctx) return;
 
     // Start any pending music or ambient requested before unlock
     if (this.currentTrack && !this.activeSlot) {
@@ -126,6 +199,8 @@ export class AudioEngine {
       this.startAmbientBed(this.currentAmbient);
     }
     this.applyStaticMix(this.staticClarity);
+    this.applyPedalboard();
+    this.ensureWasmAudio();
   }
 
   private setupAudioGraph(ctx: AudioContext): void {
@@ -165,8 +240,91 @@ export class AudioEngine {
     // Music bus
     const musicGain = ctx.createGain();
     musicGain.gain.setValueAtTime(this.volumes.music, now);
-    musicGain.connect(musicSignalGain);
     this.musicGain = musicGain;
+
+    // --- Live pedalboard: tape saturation -> fuzz -> chorus -> tremolo ---
+    const tapeShaper = ctx.createWaveShaper();
+    tapeShaper.curve = null; // WASM tape curve injected once initWasmSim resolves
+    tapeShaper.oversample = '2x';
+    this.tapeShaper = tapeShaper;
+
+    const fuzzShaper = ctx.createWaveShaper();
+    fuzzShaper.curve = null; // bypassed until fuzz pedal engaged
+    fuzzShaper.oversample = '4x';
+    this.fuzzShaper = fuzzShaper;
+    this.fuzzCurve = createFuzzCurve(6.5);
+
+    const chorusSum = ctx.createGain();
+    chorusSum.gain.setValueAtTime(1, now);
+
+    const chorusDelay = ctx.createDelay(0.1);
+    chorusDelay.delayTime.setValueAtTime(0.02, now);
+    this.chorusDelay = chorusDelay;
+
+    const chorusWet = ctx.createGain();
+    chorusWet.gain.setValueAtTime(0, now); // off by default
+    this.chorusWet = chorusWet;
+
+    const chorusFeedback = ctx.createGain();
+    chorusFeedback.gain.setValueAtTime(0.25, now);
+    this.chorusFeedback = chorusFeedback;
+
+    const chorusLFO = ctx.createOscillator();
+    chorusLFO.type = 'sine';
+    chorusLFO.frequency.setValueAtTime(0.6, now);
+    this.chorusLFO = chorusLFO;
+
+    const chorusLfoDepth = ctx.createGain();
+    chorusLfoDepth.gain.setValueAtTime(0.006, now);
+    this.chorusLfoDepth = chorusLfoDepth;
+
+    const tremoloGain = ctx.createGain();
+    tremoloGain.gain.setValueAtTime(1, now);
+    this.tremoloGain = tremoloGain;
+
+    const tremoloLFO = ctx.createOscillator();
+    tremoloLFO.type = 'sine';
+    tremoloLFO.frequency.setValueAtTime(5.8, now);
+    this.tremoloLFO = tremoloLFO;
+
+    const tremoloLfoDepth = ctx.createGain();
+    tremoloLfoDepth.gain.setValueAtTime(0, now); // off by default
+    this.tremoloLfoDepth = tremoloLfoDepth;
+
+    musicGain.connect(tapeShaper);
+    tapeShaper.connect(fuzzShaper);
+    fuzzShaper.connect(chorusSum); // dry path
+    fuzzShaper.connect(chorusDelay); // chorus input
+    chorusDelay.connect(chorusWet);
+    chorusWet.connect(chorusSum);
+    chorusDelay.connect(chorusFeedback);
+    chorusFeedback.connect(chorusDelay);
+    chorusLFO.connect(chorusLfoDepth);
+    chorusLfoDepth.connect(chorusDelay.delayTime);
+    chorusSum.connect(tremoloGain);
+    tremoloGain.connect(musicSignalGain);
+    tremoloLFO.connect(tremoloLfoDepth);
+    tremoloLfoDepth.connect(tremoloGain.gain);
+
+    chorusLFO.start(now);
+    tremoloLFO.start(now);
+
+    // --- WASM stereo reverb send (post-pedalboard) ---
+    const reverbSendGain = ctx.createGain();
+    reverbSendGain.gain.setValueAtTime(0, now); // opened once the IR buffer is ready
+    this.reverbSendGain = reverbSendGain;
+
+    const reverbConvolver = ctx.createConvolver();
+    this.reverbConvolver = reverbConvolver;
+
+    const reverbWetGain = ctx.createGain();
+    reverbWetGain.gain.setValueAtTime(0.32, now);
+    this.reverbWetGain = reverbWetGain;
+
+    tremoloGain.connect(reverbSendGain);
+    reverbSendGain.connect(reverbConvolver);
+    reverbConvolver.connect(reverbWetGain);
+    reverbWetGain.connect(warmLowpass);
 
     // Warm stereo delay / reverb send routed into musicSignalGain
     const delaySendGain = ctx.createGain();
@@ -308,7 +466,7 @@ export class AudioEngine {
     slot.bus.gain.linearRampToValueAtTime(0.0001, now + fadeSeconds);
     this.fadingSlots.push(slot);
 
-    setTimeout(() => {
+    this.scheduleTimeout(() => {
       try {
         slot.bus.disconnect();
       } catch {
@@ -319,6 +477,14 @@ export class AudioEngine {
         this.stopSchedulerIfIdle();
       }
     }, Math.ceil((fadeSeconds + 0.15) * 1000));
+  }
+
+  private scheduleTimeout(fn: () => void, delayMs: number): void {
+    const id = setTimeout(() => {
+      this.pendingTimeouts.delete(id);
+      fn();
+    }, delayMs);
+    this.pendingTimeouts.add(id);
   }
 
   private ensureSchedulerRunning(): void {
@@ -577,6 +743,20 @@ export class AudioEngine {
 
       osc.start(noteTime);
       osc.stop(noteTime + noteDur + 0.04);
+
+      // Layer a plucked acoustic string for strummed acoustic chord voicings.
+      if (profile === 'acoustic_indie') {
+        this.triggerPluckedGuitar(
+          ctx,
+          bus,
+          midi,
+          noteTime,
+          noteDur,
+          (arr.padLevel / midiNotes.length) * 0.5,
+          'acoustic',
+          panSpread
+        );
+      }
     });
   }
 
@@ -696,6 +876,15 @@ export class AudioEngine {
     osc2.start(time);
     osc.stop(time + noteDur + 0.04);
     osc2.stop(time + noteDur + 0.04);
+
+    // Layer a plucked acoustic/electric string on guitar-led arpeggio notes.
+    if (
+      (profile === 'acoustic_indie' || profile === 'garage_punk' || profile === 'post_rock') &&
+      this.guitarBuffers
+    ) {
+      const variant = profile === 'acoustic_indie' ? 'acoustic' : 'electric';
+      this.triggerPluckedGuitar(ctx, bus, midi, time, noteDur, peak * 0.7, variant, pan);
+    }
   }
 
   private triggerBassNote(
@@ -1064,7 +1253,7 @@ export class AudioEngine {
         bedGain.gain.cancelScheduledValues(stopAt);
         bedGain.gain.setValueAtTime(Math.max(0.0001, bedGain.gain.value), stopAt);
         bedGain.gain.linearRampToValueAtTime(0.0001, stopAt + fadeSeconds);
-        setTimeout(() => {
+        this.scheduleTimeout(() => {
           stopCallbacks.forEach((fn) => fn());
           try {
             bedGain.disconnect();
@@ -1084,13 +1273,216 @@ export class AudioEngine {
     playSynthesizedSfx(this.ctx, this.sfxGain, sfxId, this.noiseBuffer ?? undefined);
   }
 
+  /**
+   * Plays a surface-aware footstep (wood / asphalt / grass / pier / concrete).
+   * Defaults to a warm wooden board thud. Safe no-op before unlock.
+   */
+  public playSurfaceFootstep(surface: SurfaceKind = 'wood'): void {
+    if (!this.ctx || !this.sfxGain) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    const noise = this.noiseBuffer ?? createNoiseBuffer(this.ctx, 1.5);
+    playSurfaceFootstep(this.ctx, this.sfxGain, surface, noise);
+  }
+
+  /** Sets the live pedalboard (fuzz / chorus / tremolo) on the music bus. */
+  public setPedalboard(state: PedalboardState): void {
+    this.pedalboard = {
+      fuzz: !!state.fuzz,
+      chorus: !!state.chorus,
+      tremolo: !!state.tremolo,
+    };
+    this.applyPedalboard();
+  }
+
+  /** Returns a copy of the current pedalboard state. */
+  public getPedalboard(): PedalboardState {
+    return { ...this.pedalboard };
+  }
+
+  private applyPedalboard(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (this.fuzzShaper) {
+      this.fuzzShaper.curve = this.pedalboard.fuzz ? this.fuzzCurve : null;
+    }
+    if (this.chorusWet) {
+      this.chorusWet.gain.setTargetAtTime(this.pedalboard.chorus ? 0.35 : 0, now, 0.04);
+    }
+    if (this.tremoloGain && this.tremoloLfoDepth) {
+      if (this.pedalboard.tremolo) {
+        this.tremoloGain.gain.setTargetAtTime(0.7, now, 0.05);
+        this.tremoloLfoDepth.gain.setTargetAtTime(0.3, now, 0.05);
+      } else {
+        this.tremoloGain.gain.setTargetAtTime(1.0, now, 0.05);
+        this.tremoloLfoDepth.gain.setTargetAtTime(0, now, 0.05);
+      }
+    }
+  }
+
+  /**
+   * Kicks off (once) the async Rust/WASM DSP init, then populates the stereo
+   * reverb IR, analog tape curve, and Karplus-Strong guitar buffers.
+   */
+  private ensureWasmAudio(): void {
+    if (this.wasmInitStarted || !this.ctx) return;
+    this.wasmInitStarted = true;
+    const ctx = this.ctx;
+    try {
+      void initWasmSim()
+        .then(() => {
+          if (this.ctx !== ctx) return;
+          return this.buildWasmAudio();
+        })
+        .catch(() => {
+          // WASM unavailable — synth-only voices remain the fallback.
+        });
+    } catch {
+      this.wasmInitStarted = false;
+    }
+  }
+
+  private async buildWasmAudio(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    // 1. WASM stereo ConvolverNode reverb (planar [L..., R...] IR)
+    try {
+      const planar = await synthWasmReverbIR(ctx.sampleRate, 2.2, 1.85, 1989);
+      if (this.ctx !== ctx) return;
+      if (planar && planar.length > 0 && this.reverbConvolver) {
+        const frames = Math.max(1, Math.floor(planar.length / 2));
+        const irBuffer = ctx.createBuffer(2, frames, ctx.sampleRate);
+        const left = irBuffer.getChannelData(0);
+        const right = irBuffer.getChannelData(1);
+        for (let i = 0; i < frames; i++) {
+          left[i] = planar[i];
+          right[i] = planar[frames + i];
+        }
+        this.reverbConvolver.buffer = irBuffer;
+        this.reverbSendGain?.gain.setTargetAtTime(0.5, ctx.currentTime, 0.12);
+      }
+    } catch {
+      // Reverb IR synthesis failed — leave the send closed.
+    }
+
+    if (this.ctx !== ctx) return;
+
+    // 2. WASM analog tape saturation curve on the always-on tape shaper
+    try {
+      const curve = await synthWasmTapeCurve(1024, 2.6);
+      if (this.ctx !== ctx) return;
+      if (curve && curve.length > 0 && this.tapeShaper) {
+        this.tapeShaper.curve = asCurve(curve);
+      }
+    } catch {
+      // Tape curve unavailable — tapeShaper stays a linear pass-through.
+    }
+
+    if (this.ctx !== ctx) return;
+
+    // 3. Cache Karplus-Strong plucked guitar buffers around open-string roots
+    try {
+      const map = new Map<number, AudioBuffer>();
+      for (const root of GUITAR_ROOT_MIDI) {
+        if (this.ctx !== ctx) return;
+        const pcm = await synthWasmGuitarPluck(
+          midiToFreq(root),
+          ctx.sampleRate,
+          1.8,
+          0.5,
+          0.996
+        );
+        if (this.ctx !== ctx) return;
+        if (pcm && pcm.length > 0) {
+          const buf = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
+          buf.getChannelData(0).set(pcm);
+          map.set(root, buf);
+        }
+      }
+      if (this.ctx !== ctx) return;
+      if (map.size > 0) {
+        this.guitarBuffers = map;
+      }
+    } catch {
+      // Guitar synthesis failed — lead/chord synth voices remain.
+    }
+  }
+
+  private nearestGuitarRoot(midi: number): number {
+    let best = GUITAR_ROOT_MIDI[0];
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const root of GUITAR_ROOT_MIDI) {
+      const dist = Math.abs(midi - root);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = root;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Triggers a realistic plucked-string buffer (WASM Karplus-Strong, pitch-
+   * shifted via playbackRate) alongside the oscillator synth voices.
+   */
+  private triggerPluckedGuitar(
+    ctx: AudioContext,
+    bus: GainNode,
+    midi: number,
+    time: number,
+    dur: number,
+    gain: number,
+    variant: 'acoustic' | 'electric',
+    pan: number
+  ): void {
+    const buffers = this.guitarBuffers;
+    if (!buffers || buffers.size === 0) return;
+
+    const root = this.nearestGuitarRoot(midi);
+    const buffer = buffers.get(root);
+    if (!buffer) return;
+
+    const rate = clampGuitarRate(midiToFreq(midi) / midiToFreq(root));
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.setValueAtTime(rate, time);
+
+    const filter = ctx.createBiquadFilter();
+    if (variant === 'acoustic') {
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3600, time);
+      filter.Q.setValueAtTime(0.5, time);
+    } else {
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2400, time);
+      filter.Q.setValueAtTime(1.1, time);
+    }
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(gain, time + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    src.connect(filter);
+    filter.connect(env);
+    this.connectWithStereoAndDelay(ctx, env, bus, pan, 0.18);
+
+    src.start(time);
+    src.stop(time + dur + 0.05);
+  }
+
   public startRewindLoop(): void {
     if (this.isRewinding) return;
-    this.isRewinding = true;
 
     const ctx = this.ctx;
     const sfxGain = this.sfxGain;
     if (!ctx || !sfxGain) return;
+    this.isRewinding = true;
 
     const now = ctx.currentTime;
     const loopGain = ctx.createGain();
@@ -1164,7 +1556,7 @@ export class AudioEngine {
       loopGain.gain.cancelScheduledValues(stopAt);
       loopGain.gain.setValueAtTime(Math.max(0.0001, loopGain.gain.value), stopAt);
       loopGain.gain.linearRampToValueAtTime(0.0001, stopAt + 0.14);
-      setTimeout(() => {
+      this.scheduleTimeout(() => {
         try {
           motorOsc.stop();
           warbleOsc.stop();
@@ -1266,7 +1658,7 @@ export class AudioEngine {
       stop: () => {
         const t = ctx.currentTime;
         bedGain.gain.setTargetAtTime(0.0001, t, 0.05);
-        setTimeout(() => {
+        this.scheduleTimeout(() => {
           try {
             noiseSrc.stop();
             carrier.stop();
@@ -1338,6 +1730,11 @@ export class AudioEngine {
       this.staticBedCleanup = null;
     }
 
+    for (const id of this.pendingTimeouts) {
+      clearTimeout(id);
+    }
+    this.pendingTimeouts.clear();
+
     if (this.activeSlot) {
       try {
         this.activeSlot.bus.disconnect();
@@ -1356,6 +1753,17 @@ export class AudioEngine {
     });
     this.fadingSlots = [];
 
+    try {
+      this.chorusLFO?.stop();
+    } catch {
+      // Already stopped
+    }
+    try {
+      this.tremoloLFO?.stop();
+    } catch {
+      // Already stopped
+    }
+
     if (this.ctx) {
       const ctxToClose = this.ctx;
       this.ctx = null;
@@ -1373,6 +1781,31 @@ export class AudioEngine {
     this.noiseBuffer = null;
     this.crackleBuffer = null;
     this.punkDriveCurve = null;
+    this.guitarBuffers = null;
+    this.tapeShaper = null;
+    this.fuzzShaper = null;
+    this.fuzzCurve = null;
+    try {
+      this.chorusDelay?.disconnect();
+      this.chorusFeedback?.disconnect();
+      this.chorusLfoDepth?.disconnect();
+      this.reverbWetGain?.disconnect();
+    } catch {
+      // ignore disconnect errors during teardown
+    }
+    this.chorusDelay = null;
+    this.chorusWet = null;
+    this.chorusFeedback = null;
+    this.chorusLFO = null;
+    this.chorusLfoDepth = null;
+    this.tremoloGain = null;
+    this.tremoloLFO = null;
+    this.tremoloLfoDepth = null;
+    this.reverbSendGain = null;
+    this.reverbConvolver = null;
+    this.reverbWetGain = null;
+    this.wasmInitStarted = false;
+    this.pedalboard = { fuzz: false, chorus: false, tremolo: false };
     this.currentTrack = null;
     this.currentAmbient = 'silence';
     this.staticClarity = 1;

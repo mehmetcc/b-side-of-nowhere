@@ -1,5 +1,7 @@
 import type { SfxId } from '../types';
 
+export type SurfaceKind = 'wood' | 'asphalt' | 'grass' | 'pier' | 'concrete';
+
 /**
  * Creates a mono AudioBuffer filled with shaped white/warm noise
  * for rain, wind, vinyl crackle, static, and percussive transients.
@@ -489,6 +491,188 @@ export function playSynthesizedSfx(
         frequencyEnd: 2100,
         q: 2.0,
         attack: 0.015,
+      });
+      return;
+    }
+  }
+}
+
+/**
+ * Synthesizes a single, genuinely surface-distinct footstep.
+ *
+ * Each surface gets its own layered body (tonal thud), contact transient
+ * (filtered noise), and texture, so walking across a room, a street, a lawn,
+ * a wet pier, or a studio floor reads as a different physical material.
+ */
+export function playSurfaceFootstep(
+  ctx: AudioContext,
+  destination: AudioNode,
+  surface: SurfaceKind,
+  noiseBuffer: AudioBuffer
+): void {
+  const now = ctx.currentTime;
+
+  switch (surface) {
+    case 'wood': {
+      // Hollow, warm wooden board thud — resonant low body + soft mid knock
+      playTone(ctx, destination, {
+        startTime: now,
+        duration: 0.1,
+        type: 'sine',
+        freqStart: 150,
+        freqEnd: 68,
+        gain: 0.26,
+        attack: 0.003,
+      });
+      playTone(ctx, destination, {
+        startTime: now,
+        duration: 0.05,
+        type: 'triangle',
+        freqStart: 430,
+        freqEnd: 250,
+        gain: 0.07,
+        attack: 0.002,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.05,
+        gain: 0.1,
+        filterType: 'bandpass',
+        frequency: 920,
+        frequencyEnd: 520,
+        q: 1.2,
+        attack: 0.002,
+      });
+      return;
+    }
+
+    case 'asphalt': {
+      // Gritty asphalt scuff — low thump + drawn-out high-frequency grit
+      playTone(ctx, destination, {
+        startTime: now,
+        duration: 0.08,
+        type: 'sine',
+        freqStart: 95,
+        freqEnd: 48,
+        gain: 0.2,
+        attack: 0.002,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.13,
+        gain: 0.16,
+        filterType: 'bandpass',
+        frequency: 3200,
+        frequencyEnd: 1700,
+        q: 1.0,
+        attack: 0.006,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.05,
+        gain: 0.05,
+        filterType: 'highpass',
+        frequency: 5200,
+        q: 0.8,
+        attack: 0.002,
+      });
+      return;
+    }
+
+    case 'grass': {
+      // Soft, dry autumn-leaf rustle — faint thud, airy rising rustle
+      playTone(ctx, destination, {
+        startTime: now,
+        duration: 0.06,
+        type: 'sine',
+        freqStart: 130,
+        freqEnd: 78,
+        gain: 0.06,
+        attack: 0.004,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.2,
+        gain: 0.14,
+        filterType: 'bandpass',
+        frequency: 2300,
+        frequencyEnd: 3600,
+        q: 0.8,
+        attack: 0.05,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.12,
+        gain: 0.06,
+        filterType: 'bandpass',
+        frequency: 680,
+        q: 0.9,
+        attack: 0.04,
+      });
+      return;
+    }
+
+    case 'pier': {
+      // Damp, wet pier-plank splash-tap — wet slap + woody thud + bright drip
+      playTone(ctx, destination, {
+        startTime: now,
+        duration: 0.09,
+        type: 'sine',
+        freqStart: 118,
+        freqEnd: 52,
+        gain: 0.24,
+        attack: 0.002,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.06,
+        gain: 0.13,
+        filterType: 'bandpass',
+        frequency: 1650,
+        frequencyEnd: 880,
+        q: 1.4,
+        attack: 0.002,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.022,
+        gain: 0.06,
+        filterType: 'highpass',
+        frequency: 3100,
+        q: 1.0,
+        attack: 0.001,
+      });
+      return;
+    }
+
+    case 'concrete': {
+      // Crisp studio concrete tap — bright, short transient with fast decay
+      playTone(ctx, destination, {
+        startTime: now,
+        duration: 0.05,
+        type: 'sine',
+        freqStart: 185,
+        freqEnd: 92,
+        gain: 0.2,
+        attack: 0.001,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.03,
+        gain: 0.13,
+        filterType: 'bandpass',
+        frequency: 4600,
+        q: 2.2,
+        attack: 0.001,
+      });
+      playNoiseBurst(ctx, destination, noiseBuffer, {
+        startTime: now,
+        duration: 0.015,
+        gain: 0.05,
+        filterType: 'highpass',
+        frequency: 6800,
+        q: 1.0,
+        attack: 0.001,
       });
       return;
     }

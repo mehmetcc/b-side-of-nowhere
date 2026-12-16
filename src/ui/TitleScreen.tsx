@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Disc3, Play, RotateCcw, Sliders } from 'lucide-react';
+import { Disc3 } from 'lucide-react';
 import { audioEngine } from '../audio/AudioEngine';
 
 export interface TitleScreenProps {
@@ -32,88 +32,115 @@ const TITLE_STYLES = `
     }
   }
 
+  @keyframes bsonMarkerSpin {
+    0% {
+      transform: rotate(0deg);
+    }
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+
   .bson-title-root {
     animation: bsonTitleFloatIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
-  .bson-title-btn {
+  .bson-title-link {
     position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 14px;
     width: 100%;
-    padding: 13px 18px;
-    border: 2px solid rgba(244, 234, 213, 0.72);
-    border-radius: 3px;
-    background: rgba(20, 16, 17, 0.78);
+    padding: 5px 0;
+    background: transparent;
+    border: none;
     color: #f4ead5;
     font-family: 'Special Elite', 'Inter', monospace;
-    font-size: 16px;
-    letter-spacing: 0.06em;
+    font-size: 19px;
+    letter-spacing: 0.05em;
     text-align: left;
     cursor: pointer;
-    box-shadow: 4px 4px 0 rgba(12, 9, 10, 0.85);
-    transition:
-      transform 160ms ease,
-      background-color 160ms ease,
-      border-color 160ms ease,
-      box-shadow 160ms ease,
-      color 160ms ease;
-    backdrop-filter: blur(4px);
+    -webkit-tap-highlight-color: transparent;
+    transition: color 180ms ease;
   }
 
-  .bson-title-btn:hover,
-  .bson-title-btn:focus-visible {
+  .bson-title-link:hover,
+  .bson-title-link:focus-visible {
     outline: none;
-    transform: translate(-2px, -2px);
-    background: rgba(34, 26, 25, 0.94);
-    border-color: #e8b365;
     color: #fff6e5;
-    box-shadow: 6px 6px 0 rgba(12, 9, 10, 0.92);
   }
 
-  .bson-title-btn-primary {
-    background: #e8b365;
-    border-color: #171314;
-    color: #171314;
-    font-weight: 700;
-    box-shadow: 5px 5px 0 #171314;
+  .bson-title-link-primary {
+    font-size: 21px;
   }
 
-  .bson-title-btn-primary:hover,
-  .bson-title-btn-primary:focus-visible {
-    background: #f2c47d;
-    border-color: #171314;
-    color: #171314;
-    box-shadow: 7px 7px 0 #171314;
+  .bson-title-link-primary .bson-title-text {
+    color: #f2c47d;
   }
 
-  .bson-title-btn-label {
-    position: relative;
+  .bson-title-link-label {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
   }
 
-  .bson-title-btn-label::after {
+  .bson-title-marker {
+    display: inline-flex;
+    align-items: center;
+    color: rgba(232, 179, 101, 0.48);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: color 200ms ease;
+  }
+
+  .bson-title-link:hover .bson-title-marker,
+  .bson-title-link:focus-visible .bson-title-marker {
+    color: #e8b365;
+    animation: bsonMarkerSpin 1.8s linear infinite;
+  }
+
+  .bson-title-text {
+    position: relative;
+  }
+
+  .bson-title-text::after {
     content: '';
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -3px;
-    height: 2px;
-    background: currentColor;
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    left: -2px;
+    right: -2px;
+    bottom: -5px;
+    height: 7px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M2 6.5 C 46 2, 98 9, 146 3.5 S 192 5, 198 6' fill='none' stroke='%23e8b365' stroke-width='3.2' stroke-linecap='round'/%3E%3Cpath d='M12 8.5 C 62 5, 118 9.5, 182 5.5' fill='none' stroke='%23e8b365' stroke-width='1.4' stroke-linecap='round' opacity='0.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: left bottom;
+    background-size: 100% 100%;
+    clip-path: inset(0 100% 0 0);
+    filter: drop-shadow(0 0 3px rgba(232, 179, 101, 0.35));
+    transition: clip-path 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .bson-title-btn:hover .bson-title-btn-label::after,
-  .bson-title-btn:focus-visible .bson-title-btn-label::after {
-    transform: scaleX(1);
+  .bson-title-link:hover .bson-title-text::after,
+  .bson-title-link:focus-visible .bson-title-text::after {
+    clip-path: inset(0 0 0 0);
+  }
+
+  .bson-title-link-hint {
+    font-family: 'Caveat', cursive;
+    font-size: 16px;
+    letter-spacing: 0;
+    color: rgba(223, 210, 186, 0.72);
+    transition: color 180ms ease;
+  }
+
+  .bson-title-link:hover .bson-title-link-hint,
+  .bson-title-link:focus-visible .bson-title-link-hint {
+    color: rgba(223, 210, 186, 0.95);
   }
 
   .bson-title-vinyl-spin {
+    transform-box: fill-box;
+    transform-origin: center;
     animation: bsonVinylSpinSlow 14s linear infinite;
   }
 `;
@@ -151,16 +178,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     >
       <style>{TITLE_STYLES}</style>
 
-      {/* Left & bottom atmospheric gradient scrim over live 3D Act 1 golden-hour scene */}
+      {/* Warm left-side film gradient scrim over the live golden-hour Act 1 viewport */}
       <div
         aria-hidden="true"
         style={{
           position: 'absolute',
           inset: 0,
-          background: [
-            'linear-gradient(96deg, rgba(17, 13, 14, 0.90) 0%, rgba(17, 13, 14, 0.72) 34%, rgba(17, 13, 14, 0.24) 64%, rgba(17, 13, 14, 0.0) 100%)',
-            'linear-gradient(0deg, rgba(13, 10, 11, 0.92) 0%, rgba(13, 10, 11, 0.45) 22%, rgba(13, 10, 11, 0.0) 50%)',
-          ].join(', '),
+          background:
+            'linear-gradient(90deg, rgba(14,10,10,0.72) 0%, rgba(14,10,10,0.34) 48%, transparent 100%)',
           pointerEvents: 'none',
         }}
       />
@@ -180,24 +205,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           pointerEvents: 'auto',
         }}
       >
-        {/* Tape / broadcast zine stamp */}
+        {/* Broadcast zine stamp */}
         <div
           style={{
             display: 'inline-flex',
             alignItems: 'center',
             gap: '9px',
             alignSelf: 'flex-start',
-            padding: '5px 12px',
             marginBottom: '18px',
-            background: 'rgba(232, 179, 101, 0.14)',
-            border: '1.5px solid rgba(232, 179, 101, 0.58)',
-            borderRadius: '2px',
             color: '#e8b365',
             fontFamily: "'Special Elite', monospace",
             fontSize: '12px',
             letterSpacing: '0.14em',
             textTransform: 'uppercase',
-            transform: 'rotate(-1deg)',
+            transform: 'rotate(-0.6deg)',
+            textShadow: '0 2px 8px rgba(0, 0, 0, 0.6)',
           }}
         >
           <Disc3 size={14} className="bson-title-vinyl-spin" />
@@ -264,117 +286,95 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           &ldquo;Five Acts of Static, Vinyl &amp; Things We Never Said&rdquo;
         </p>
 
-        {/* Action buttons */}
+        {/* Borderless menu links */}
         <nav
           aria-label="Main Menu"
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: '11px',
-            width: 'min(320px, 100%)',
+            gap: '10px',
+            width: 'min(340px, 100%)',
           }}
         >
           {hasAutosave && (
             <button
               type="button"
-              className="bson-title-btn bson-title-btn-primary"
+              className="bson-title-link bson-title-link-primary"
               onMouseEnter={handleHover}
               onClick={() => triggerAction(onContinue)}
             >
-              <span className="bson-title-btn-label">
-                <RotateCcw size={17} />
-                <span>Continue</span>
+              <span className="bson-title-link-label">
+                <span className="bson-title-marker" aria-hidden="true">
+                  <Disc3 size={16} />
+                </span>
+                <span className="bson-title-text">Continue</span>
               </span>
-              <span
-                style={{
-                  fontFamily: "'Caveat', cursive",
-                  fontSize: '16px',
-                  opacity: 0.85,
-                }}
-              >
-                Resume tape
-              </span>
+              <span className="bson-title-link-hint">Resume tape</span>
             </button>
           )}
 
           <button
             type="button"
-            className={`bson-title-btn ${hasAutosave ? '' : 'bson-title-btn-primary'}`}
+            className={`bson-title-link ${hasAutosave ? '' : 'bson-title-link-primary'}`}
             onMouseEnter={handleHover}
             onClick={() => triggerAction(onNewGame)}
           >
-            <span className="bson-title-btn-label">
-              <Play size={17} />
-              <span>New Game</span>
+            <span className="bson-title-link-label">
+              <span className="bson-title-marker" aria-hidden="true">
+                <Disc3 size={16} />
+              </span>
+              <span className="bson-title-text">New Game</span>
             </span>
-            <span
-              style={{
-                fontFamily: "'Caveat', cursive",
-                fontSize: '15px',
-                opacity: 0.78,
-              }}
-            >
-              Act I · Side A
-            </span>
+            <span className="bson-title-link-hint">Act I · Side A</span>
           </button>
 
           <button
             type="button"
-            className="bson-title-btn"
+            className="bson-title-link"
             onMouseEnter={handleHover}
             onClick={() => triggerAction(onOpenChapters)}
           >
-            <span className="bson-title-btn-label">
-              <BookOpen size={17} />
-              <span>Chapters</span>
+            <span className="bson-title-link-label">
+              <span className="bson-title-marker" aria-hidden="true">
+                <Disc3 size={16} />
+              </span>
+              <span className="bson-title-text">Chapters</span>
             </span>
-            <span
-              style={{
-                fontFamily: "'Special Elite', monospace",
-                fontSize: '12px',
-                color: '#d98a2b',
-              }}
-            >
-              5 Acts
-            </span>
+            <span className="bson-title-link-hint">5 Acts</span>
           </button>
 
           <button
             type="button"
-            className="bson-title-btn"
+            className="bson-title-link"
             onMouseEnter={handleHover}
             onClick={() => triggerAction(onOpenJukebox)}
           >
-            <span className="bson-title-btn-label">
-              <Disc3 size={17} />
-              <span>Vinyl Jukebox</span>
+            <span className="bson-title-link-label">
+              <span className="bson-title-marker" aria-hidden="true">
+                <Disc3 size={16} />
+              </span>
+              <span className="bson-title-text">Walkman Crate</span>
             </span>
-            <span
-              style={{
-                fontFamily: "'Special Elite', monospace",
-                fontSize: '12px',
-                color: '#57a8b5',
-              }}
-            >
-              OST
-            </span>
+            <span className="bson-title-link-hint">OST</span>
           </button>
 
           <button
             type="button"
-            className="bson-title-btn"
+            className="bson-title-link"
             onMouseEnter={handleHover}
             onClick={() => triggerAction(onOpenSettings)}
           >
-            <span className="bson-title-btn-label">
-              <Sliders size={17} />
-              <span>Settings</span>
+            <span className="bson-title-link-label">
+              <span className="bson-title-marker" aria-hidden="true">
+                <Disc3 size={16} />
+              </span>
+              <span className="bson-title-text">Settings</span>
             </span>
           </button>
         </nav>
       </div>
 
-      {/* Subtle controls hint strip along the bottom */}
+      {/* Whisper-light cinema keybind legend */}
       <footer
         style={{
           position: 'relative',
@@ -385,8 +385,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           flexWrap: 'wrap',
           gap: '10px',
           padding: '14px clamp(24px, 5vw, 68px) 20px',
-          borderTop: '1px solid rgba(244, 234, 213, 0.14)',
-          color: 'rgba(244, 234, 213, 0.78)',
+          borderTop: '1px solid rgba(244, 234, 213, 0.10)',
+          color: 'rgba(244, 234, 213, 0.62)',
           fontFamily: "'Special Elite', monospace",
           fontSize: '12.5px',
           letterSpacing: '0.04em',
@@ -394,13 +394,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }}
       >
         <span>
-          WASD Move · Drag Orbit · [E] Interact · Hold [R] Rewind · [Tab] Sketchbook
+          WASD Move · Q/C Orbit · E Interact · Hold R Rewind · F Sketch · P Pedalboard · Tab Journal
         </span>
         <span
           style={{
             fontFamily: "'Caveat', cursive",
             fontSize: '16px',
-            color: 'rgba(232, 179, 101, 0.85)',
+            color: 'rgba(232, 179, 101, 0.72)',
           }}
         >
           Play Side B when the town goes quiet.

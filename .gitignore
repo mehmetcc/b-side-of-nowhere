@@ -2,3 +2,7 @@ node_modules
 dist
 .DS_Store
 *.local
+wasm-sim/target
+tools/blender/__pycache__
+__pycache__/
+*.pyc

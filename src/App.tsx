@@ -10,13 +10,10 @@ import {
   Save,
   Settings,
   Sliders,
-  Sparkles,
   Upload,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
-import { audioEngine } from './audio/AudioEngine';
+import { audioEngine, type PedalboardState } from './audio/AudioEngine';
 import { TRACK_CATALOG } from './audio/tracks';
 import { GameEngine } from './engine/GameEngine';
 import { buildSceneForAct } from './scenes/sceneRegistry';
@@ -41,11 +38,15 @@ import type {
 } from './types';
 import { AmbientChatter } from './ui/AmbientChatter';
 import { DialogueOverlay } from './ui/DialogueOverlay';
+import { DiegeticPrompts } from './ui/DiegeticPrompts';
 import { EndingSummary } from './ui/EndingSummary';
 import { GameHUD } from './ui/GameHUD';
 import { LiveGigOverlay } from './ui/LiveGigOverlay';
-import { SketchbookModal } from './ui/SketchbookModal';
+import { PedalboardOverlay } from './ui/PedalboardOverlay';
+import { SketchbookModal, type CapturedSketch, type SketchbookTab } from './ui/SketchbookModal';
+import { SketchViewfinderOverlay } from './ui/SketchViewfinderOverlay';
 import { TapeSpliceOverlay } from './ui/TapeSpliceOverlay';
+import { TitleScreen } from './ui/TitleScreen';
 
 type GamePhase = 'title' | 'transition' | 'playing' | 'calm' | 'ending';
 
@@ -58,6 +59,30 @@ const ACT_AMBIENT: Record<ActId, AmbientId> = {
 };
 
 const REWIND_HOLD_MS = 550;
+const CAPTURED_SKETCHES_STORAGE_KEY = 'bson_captured_sketches_v1';
+const VIEWFINDER_BASE_FOV = 48;
+
+function loadCapturedSketches(): CapturedSketch[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CAPTURED_SKETCHES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CapturedSketch =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as CapturedSketch).id === 'string' &&
+        typeof (item as CapturedSketch).act === 'number' &&
+        typeof (item as CapturedSketch).label === 'string' &&
+        typeof (item as CapturedSketch).dataUrl === 'string' &&
+        typeof (item as CapturedSketch).capturedAt === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
 
 const DEFAULT_SETTINGS: GraphicsSettings = {
   quality: 'high',
@@ -145,6 +170,7 @@ const GameRoot: React.FC = () => {
   const [consequences, setConsequences] = useState<ConsequenceRecord[]>([]);
   const [activeMinigame, setActiveMinigame] = useState<ActiveMinigame>(null);
   const [activeModal, setActiveModal] = useState<UIModal>(null);
+  const [sketchbookInitialTab, setSketchbookInitialTab] = useState<SketchbookTab>('sketches');
   const [settings, setSettings] = useState<GraphicsSettings>(DEFAULT_SETTINGS);
   const [currentTrack, setCurrentTrack] = useState<TrackId | null>('october_static');
   const [hasAutosave, setHasAutosave] = useState<boolean>(() => SaveManager.loadAutosave() !== null);
@@ -160,6 +186,25 @@ const GameRoot: React.FC = () => {
   // Moment of Calm state
   const [calmElapsed, setCalmElapsed] = useState(0);
 
+  // Studio features: [F] Charcoal Viewfinder, [P] Guitar Pedalboard, Cinema Curtain
+  const [capturedSketches, setCapturedSketches] = useState<CapturedSketch[]>(() =>
+    loadCapturedSketches(),
+  );
+  const [viewfinderOpen, setViewfinderOpen] = useState(false);
+  const [viewfinderZoom, setViewfinderZoom] = useState(1);
+  const [captureFlash, setCaptureFlash] = useState(false);
+  const captureFlashTimerRef = useRef<number | null>(null);
+
+  const [pedalboardOpen, setPedalboardOpen] = useState(false);
+  const [pedalboard, setPedalboard] = useState<PedalboardState>({
+    fuzz: false,
+    chorus: false,
+    tremolo: false,
+  });
+
+  const [curtainClosed, setCurtainClosed] = useState(false);
+  const curtainTimerRef = useRef<number | null>(null);
+
   // Live refs for event listeners & callbacks
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -169,6 +214,29 @@ const GameRoot: React.FC = () => {
   activeMinigameRef.current = activeMinigame;
   const activeNodeRef = useRef(activeNode);
   activeNodeRef.current = activeNode;
+  const viewfinderOpenRef = useRef(viewfinderOpen);
+  viewfinderOpenRef.current = viewfinderOpen;
+  const pedalboardOpenRef = useRef(pedalboardOpen);
+  pedalboardOpenRef.current = pedalboardOpen;
+
+  const pulseCinemaCurtain = useCallback((holdMs = 360) => {
+    if (curtainTimerRef.current !== null) {
+      window.clearTimeout(curtainTimerRef.current);
+      curtainTimerRef.current = null;
+    }
+    setCurtainClosed(true);
+    curtainTimerRef.current = window.setTimeout(() => {
+      setCurtainClosed(false);
+      curtainTimerRef.current = null;
+    }, holdMs);
+  }, []);
+
+  const closeViewfinder = useCallback(() => {
+    setViewfinderOpen(false);
+    setViewfinderZoom(1);
+    setCaptureFlash(false);
+    gameEngineRef.current?.setSketchViewfinderMode(false);
+  }, []);
 
   const pushConsequence = useCallback((text: string) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -204,11 +272,14 @@ const GameRoot: React.FC = () => {
           void audioEngine.unlock();
           const se = storyEngineRef.current;
           if (!se || phaseRef.current !== 'playing') return;
-          if (activeMinigameRef.current || activeModalRef.current) return;
+          if (activeMinigameRef.current || activeModalRef.current || viewfinderOpenRef.current) return;
 
           const actScript = se.getCurrentActScript();
           const hotspot = actScript.hotspots[hotspotId];
           if (!hotspot) return;
+
+          setPedalboardOpen(false);
+          closeViewfinder();
 
           if (hotspot.isMomentOfCalm) {
             cancelRewindHold();
@@ -233,8 +304,8 @@ const GameRoot: React.FC = () => {
           setStoryState({ ...se.state });
           engine.updateHotspotsMeta(actScript.hotspots, se.state);
         },
-        onFootstep: () => {
-          audioEngine.playSfx('footstep');
+        onFootstep: (surface) => {
+          audioEngine.playSurfaceFootstep(surface);
         },
       });
     } catch (err) {
@@ -263,9 +334,14 @@ const GameRoot: React.FC = () => {
         audioEngine.playSfx(sfxId);
       },
       onTriggerMinigame: (minigame) => {
+        closeViewfinder();
+        setPedalboardOpen(false);
         setActiveMinigame(minigame);
       },
       onActAdvance: (nextAct, nextActScript) => {
+        closeViewfinder();
+        setPedalboardOpen(false);
+        pulseCinemaCurtain(420);
         setActiveNode(null);
         setActiveMinigame(null);
         engine.setDialogueFocus(null, null);
@@ -279,6 +355,8 @@ const GameRoot: React.FC = () => {
         setPhase('transition');
       },
       onEnding: (_endingId, finalState) => {
+        closeViewfinder();
+        setPedalboardOpen(false);
         setActiveNode(null);
         setActiveMinigame(null);
         setActiveModal(null);
@@ -304,12 +382,31 @@ const GameRoot: React.FC = () => {
       if (rewindRafRef.current !== null) {
         cancelAnimationFrame(rewindRafRef.current);
       }
+      if (captureFlashTimerRef.current !== null) {
+        window.clearTimeout(captureFlashTimerRef.current);
+      }
+      if (curtainTimerRef.current !== null) {
+        window.clearTimeout(curtainTimerRef.current);
+      }
       audioEngine.stopRewindLoop();
       engine.dispose();
       gameEngineRef.current = null;
       storyEngineRef.current = null;
     };
-  }, []);
+  }, [closeViewfinder, pulseCinemaCurtain]);
+
+  // Persist captured charcoal sketches safely
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        CAPTURED_SKETCHES_STORAGE_KEY,
+        JSON.stringify(capturedSketches),
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+  }, [capturedSketches]);
 
   // Sync audio & graphics settings
   useEffect(() => {
@@ -334,6 +431,15 @@ const GameRoot: React.FC = () => {
     const isPausedModal = activeModal !== null;
     engine.setPaused(isPausedModal && phase !== 'title');
 
+    if (phase !== 'playing' || activeMinigame !== null || activeModal !== null || activeNode !== null) {
+      if (viewfinderOpenRef.current) {
+        closeViewfinder();
+      }
+      if (pedalboardOpenRef.current) {
+        setPedalboardOpen(false);
+      }
+    }
+
     if (phase === 'title') {
       engine.setTitleOrbit(true);
       engine.setMovementEnabled(false);
@@ -356,11 +462,14 @@ const GameRoot: React.FC = () => {
       const focusTarget: CharacterId | 'hotspot' | 'wide' = activeNode.cameraFocus ?? 'hotspot';
       const focusMode: 'speaker' | 'wide' = focusTarget === 'wide' ? 'wide' : 'speaker';
       engine.setDialogueFocus(focusTarget, focusMode);
+    } else if (viewfinderOpen) {
+      engine.setDialogueFocus(null, null);
+      engine.setMovementEnabled(false);
     } else {
       engine.setDialogueFocus(null, null);
       engine.setMovementEnabled(true);
     }
-  }, [activeMinigame, activeModal, activeNode, phase]);
+  }, [activeMinigame, activeModal, activeNode, closeViewfinder, phase, viewfinderOpen]);
 
   // Moment of Calm animation loop
   const exitMomentOfCalm = useCallback(() => {
@@ -414,6 +523,8 @@ const GameRoot: React.FC = () => {
     se.loadState(nextState);
     const actScript = se.getCurrentActScript();
 
+    closeViewfinder();
+    setPedalboardOpen(false);
     setActiveNode(null);
     setActiveMinigame(null);
     setActiveModal(null);
@@ -429,31 +540,42 @@ const GameRoot: React.FC = () => {
     SaveManager.saveAutosave(se.state, actScript.title);
     setHasAutosave(true);
     setPhase(showTransitionCard ? 'transition' : 'playing');
-  }, []);
+  }, [closeViewfinder]);
 
   const handleNewStory = useCallback(() => {
+    pulseCinemaCurtain(380);
     SaveManager.clearAutosave();
     bootIntoStoryState(createInitialStoryState(), true);
-  }, [bootIntoStoryState]);
+  }, [bootIntoStoryState, pulseCinemaCurtain]);
 
   const handleContinueAutosave = useCallback(() => {
     const saved = SaveManager.loadAutosave();
     if (!saved) return;
+    pulseCinemaCurtain(340);
     bootIntoStoryState(saved.storyState, false);
-  }, [bootIntoStoryState]);
+  }, [bootIntoStoryState, pulseCinemaCurtain]);
 
   const handleStartChapter = useCallback(
     (act: ActId) => {
+      pulseCinemaCurtain(380);
       bootIntoStoryState(createChapterStartState(act), true);
     },
-    [bootIntoStoryState],
+    [bootIntoStoryState, pulseCinemaCurtain],
   );
+
+  const handleEnterPlayingFromTransition = useCallback(() => {
+    void audioEngine.unlock();
+    pulseCinemaCurtain(260);
+    setPhase('playing');
+  }, [pulseCinemaCurtain]);
 
   const handleReturnToTitle = useCallback(() => {
     const se = storyEngineRef.current;
     const engine = gameEngineRef.current;
     if (!se || !engine) return;
 
+    closeViewfinder();
+    setPedalboardOpen(false);
     const initial = createInitialStoryState();
     se.loadState(initial);
     const act1 = getActScript(1);
@@ -470,7 +592,7 @@ const GameRoot: React.FC = () => {
     setCurrentTrack(act1.defaultTrack);
     setHasAutosave(SaveManager.loadAutosave() !== null);
     setPhase('title');
-  }, []);
+  }, [closeViewfinder]);
 
   // Dialogue Advance & Option Selection
   const handleAdvanceDialogue = useCallback(() => {
@@ -576,6 +698,77 @@ const GameRoot: React.FC = () => {
     rewindRafRef.current = requestAnimationFrame(step);
   }, [executeRewind, pushConsequence]);
 
+  // Viewfinder & Pedalboard Studio Handlers
+  const openViewfinder = useCallback(() => {
+    const engine = gameEngineRef.current;
+    if (!engine || phaseRef.current !== 'playing') return;
+    if (activeNodeRef.current || activeModalRef.current || activeMinigameRef.current) return;
+
+    cancelRewindHold();
+    setPedalboardOpen(false);
+    engine.setSketchViewfinderMode(true);
+    setViewfinderZoom(1);
+    setViewfinderOpen(true);
+  }, [cancelRewindHold]);
+
+  const handleAdjustViewfinderZoom = useCallback((delta: number) => {
+    const engine = gameEngineRef.current;
+    if (!engine || !viewfinderOpenRef.current) return;
+    engine.adjustSketchZoom(-delta * 16);
+    const fov = engine.getSketchZoom();
+    setViewfinderZoom(Number((VIEWFINDER_BASE_FOV / Math.max(1, fov)).toFixed(2)));
+  }, []);
+
+  const handleCaptureSketch = useCallback(() => {
+    const engine = gameEngineRef.current;
+    const se = storyEngineRef.current;
+    if (!engine || !se || !viewfinderOpenRef.current) return;
+
+    void audioEngine.unlock();
+    const dataUrl = engine.captureCharcoalSketchDataUrl();
+    if (!dataUrl) return;
+
+    audioEngine.playSfx('page_turn');
+
+    if (captureFlashTimerRef.current !== null) {
+      window.clearTimeout(captureFlashTimerRef.current);
+    }
+    setCaptureFlash(true);
+    captureFlashTimerRef.current = window.setTimeout(() => {
+      setCaptureFlash(false);
+      captureFlashTimerRef.current = null;
+    }, 220);
+
+    const act = se.state.currentAct;
+    const actScript = getActScript(act);
+    const capturedAt = new Date().toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const entry: CapturedSketch = {
+      id: `sketch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      act,
+      label: `${actScript.title} · Field Sketch`,
+      dataUrl,
+      capturedAt,
+    };
+
+    setCapturedSketches((prev) => [entry, ...prev].slice(0, 24));
+    flashStatus('Charcoal sketch taped into your sketchbook.');
+  }, [flashStatus]);
+
+  const handleTogglePedal = useCallback((pedal: keyof PedalboardState) => {
+    void audioEngine.unlock();
+    audioEngine.playSfx('walkman_click');
+    setPedalboard((prev) => {
+      const next: PedalboardState = { ...prev, [pedal]: !prev[pedal] };
+      audioEngine.setPedalboard(next);
+      return next;
+    });
+  }, []);
+
   // Minigame Callbacks
   const handleLiveGigSelectSong = useCallback((trackId: TrackId) => {
     void audioEngine.unlock();
@@ -676,14 +869,15 @@ const GameRoot: React.FC = () => {
       const curModal = activeModalRef.current;
       const curMinigame = activeMinigameRef.current;
       const curNode = activeNodeRef.current;
+      const curViewfinder = viewfinderOpenRef.current;
+      const curPedalboard = pedalboardOpenRef.current;
       const se = storyEngineRef.current;
       const engine = gameEngineRef.current;
 
       // Transition card quick enter
       if (curPhase === 'transition' && (e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
         e.preventDefault();
-        void audioEngine.unlock();
-        setPhase('playing');
+        handleEnterPlayingFromTransition();
         return;
       }
 
@@ -698,6 +892,45 @@ const GameRoot: React.FC = () => {
 
       // Minigames manage their own Space/Escape
       if (curMinigame !== null) {
+        return;
+      }
+
+      // Charcoal Sketch Viewfinder mode controls
+      if (curViewfinder && curPhase === 'playing' && curModal === null && !curNode) {
+        if ((e.code === 'KeyF' || e.key === 'Escape') && !e.repeat) {
+          e.preventDefault();
+          closeViewfinder();
+          return;
+        }
+        if (e.code === 'Space' && !e.repeat) {
+          e.preventDefault();
+          handleCaptureSketch();
+          return;
+        }
+        if (e.code === 'KeyE' || e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+          e.preventDefault();
+          handleAdjustViewfinderZoom(0.15);
+          return;
+        }
+        if (e.code === 'KeyQ' || e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+          e.preventDefault();
+          handleAdjustViewfinderZoom(-0.15);
+          return;
+        }
+        if (e.key === 'Tab' && !e.repeat) {
+          e.preventDefault();
+          closeViewfinder();
+          setSketchbookInitialTab('sketches');
+          setActiveModal('sketchbook');
+          return;
+        }
+        return;
+      }
+
+      // PedalboardOverlay handles its own Escape / P close; avoid double-toggle or opening Pause
+      if (curPedalboard && (e.key === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+        e.preventDefault();
+        setPedalboardOpen(false);
         return;
       }
 
@@ -726,6 +959,8 @@ const GameRoot: React.FC = () => {
       ) {
         e.preventDefault();
         cancelRewindHold();
+        setPedalboardOpen(false);
+        setSketchbookInitialTab('sketches');
         setActiveModal((prev) => (prev === 'sketchbook' ? null : 'sketchbook'));
         return;
       }
@@ -746,15 +981,48 @@ const GameRoot: React.FC = () => {
           return;
         }
         if (opts.length === 0 && (e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
+          if (target?.closest?.('.bside-rewind-prompt')) {
+            return;
+          }
           e.preventDefault();
           handleAdvanceDialogue();
           return;
         }
       }
 
-      // Prevent Space from re-activating focused HUD buttons during exploration
-      if (!curNode && e.code === 'Space') {
+      // Prevent Space/Enter from re-activating focused HUD buttons during exploration
+      if (!curNode && !curPedalboard && (e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
+      }
+
+      // Free-roam Studio shortcuts: [F] Sketch Viewfinder, [P] Guitar Pedalboard
+      if (
+        !curNode &&
+        !curPedalboard &&
+        e.code === 'KeyF' &&
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        openViewfinder();
+        return;
+      }
+
+      if (
+        !curNode &&
+        !curViewfinder &&
+        e.code === 'KeyP' &&
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        void audioEngine.unlock();
+        setPedalboardOpen((prev) => !prev);
+        return;
       }
 
       // Exploration controls: [E] Interact nearest, Hold [R] Rewind
@@ -790,9 +1058,14 @@ const GameRoot: React.FC = () => {
     };
   }, [
     cancelRewindHold,
+    closeViewfinder,
     exitMomentOfCalm,
+    handleAdjustViewfinderZoom,
     handleAdvanceDialogue,
+    handleCaptureSketch,
     handleChooseOption,
+    handleEnterPlayingFromTransition,
+    openViewfinder,
     startRewindHold,
   ]);
 
@@ -805,6 +1078,8 @@ const GameRoot: React.FC = () => {
 
   const canRewindNow = storyEngineRef.current?.rewindManager.canRewind(storyState.currentAct) ?? false;
   const letterboxOpen = phase === 'calm' || Boolean(activeNode?.isEpilogue);
+  const pedalboardActiveCount =
+    (pedalboard.fuzz ? 1 : 0) + (pedalboard.chorus ? 1 : 0) + (pedalboard.tremolo ? 1 : 0);
 
   // Save Slot Handlers
   const handleSaveToSlot = (slotId: string) => {
@@ -895,75 +1170,17 @@ const GameRoot: React.FC = () => {
           TITLE SCREEN (Live Golden-Hour Act 1 Orbit)
          ==================================================================== */}
       {phase === 'title' && !webglError && (
-        <div className="title-screen">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="tape-strip font-typewriter" style={{ padding: '4px 12px', fontSize: '0.72rem', color: '#1e191c' }}>
-              KPINE 91.7 FM · PINEHAVEN, OREGON
-            </span>
-            <button
-              type="button"
-              onClick={() => setSettings((s) => ({ ...s, muted: !s.muted }))}
-              className="zine-btn zine-btn--sm"
-              aria-label="Toggle audio mute"
-            >
-              {settings.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-              <span>{settings.muted ? 'MUTED' : 'AUDIO ON'}</span>
-            </button>
-          </div>
-
-          <div className="title-hero animate-float-in">
-            <div className="torn-paper title-kicker">
-              A 3D Narrative Indie Rock Story
-            </div>
-            <h1 className="title-logo">B-SIDE OF NOWHERE</h1>
-            <p className="title-tagline">
-              Five acts of salt rain, tube amps, torn charcoal sketchbooks, and a 1984 Walkman that
-              remembers what the town tried to erase.
-            </p>
-
-            <div className="title-actions">
-              {hasAutosave && (
-                <button
-                  type="button"
-                  onClick={handleContinueAutosave}
-                  className="zine-btn zine-btn--primary"
-                >
-                  <Play size={16} />
-                  <span>CONTINUE AUTOSAVE</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleNewStory}
-                className={`zine-btn ${!hasAutosave ? 'zine-btn--primary' : ''}`}
-              >
-                <Sparkles size={16} />
-                <span>NEW STORY (ACT I)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModal('chapters')}
-                className="zine-btn"
-              >
-                <Layers size={16} />
-                <span>CHAPTER SELECT (ACTS I–V)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModal('settings')}
-                className="zine-btn"
-              >
-                <Settings size={16} />
-                <span>AUDIO &amp; GRAPHICS</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="title-footer">
-            <span>WASD / ARROWS MOVE · DRAG OR Q/C ORBIT · E INTERACT · HOLD R REWIND</span>
-            <span>ORIGINAL PROCEDURAL WEBAUDIO INDIE ROCK SCORE</span>
-          </div>
-        </div>
+        <TitleScreen
+          hasAutosave={hasAutosave}
+          onNewGame={handleNewStory}
+          onContinue={handleContinueAutosave}
+          onOpenChapters={() => setActiveModal('chapters')}
+          onOpenJukebox={() => {
+            setSketchbookInitialTab('vinyls');
+            setActiveModal('sketchbook');
+          }}
+          onOpenSettings={() => setActiveModal('settings')}
+        />
       )}
 
       {/* ====================================================================
@@ -1009,10 +1226,7 @@ const GameRoot: React.FC = () => {
             </blockquote>
             <button
               type="button"
-              onClick={() => {
-                void audioEngine.unlock();
-                setPhase('playing');
-              }}
+              onClick={handleEnterPlayingFromTransition}
               className="zine-btn zine-btn--primary"
               style={{ padding: '12px 28px', fontSize: '0.96rem' }}
             >
@@ -1029,56 +1243,14 @@ const GameRoot: React.FC = () => {
       {phase === 'playing' && (
         <div className="ui-layer">
           {/* Diegetic 3D Hotspot Prompts */}
-          {!activeNode &&
-            !activeMinigame &&
-            !activeModal &&
-            projectedHotspots.map((h) => {
-              if (!h.visible) return null;
-              return (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => gameEngineRef.current?.interactWithHotspot(h.id)}
-                  className="chalk-prompt"
-                  style={{
-                    left: `${h.screenX}px`,
-                    top: `${h.screenY}px`,
-                    opacity: h.isNearest ? 1 : 0.84,
-                  }}
-                >
-                  <span
-                    className={`chalk-tag ${h.isNearest ? 'chalk-tag--nearest' : ''} ${
-                      h.isMomentOfCalm ? 'chalk-tag--calm' : ''
-                    } ${h.isExit ? 'chalk-tag--exit' : ''}`}
-                  >
-                    {h.isNearest && <span className="chalk-keycap">E</span>}
-                    <span className="chalk-action-verb">{h.action}</span>
-                    <span>{h.label}</span>
-                  </span>
-                </button>
-              );
-            })}
+          {!activeNode && !activeMinigame && !activeModal && !viewfinderOpen && (
+            <DiegeticPrompts
+              hotspots={projectedHotspots}
+              onInteract={(id) => gameEngineRef.current?.interactWithHotspot(id)}
+            />
+          )}
 
-          {/* Consequence Toasts & Controls Legend */}
-          <div className="hud-bottom" style={{ bottom: '76px' }}>
-            <div className="consequence-stack">
-              {consequences.map((c) => (
-                <div key={c.id} className="consequence-toast animate-float-in">
-                  <div
-                    className="font-typewriter"
-                    style={{ fontSize: '0.66rem', color: '#e6a64c', marginBottom: '2px' }}
-                  >
-                    THIS ACTION WILL HAVE CONSEQUENCES
-                  </div>
-                  <div className="font-hand" style={{ fontSize: '1.22rem', lineHeight: 1.15 }}>
-                    {c.text}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {!activeNode && !activeModal && !activeMinigame && (
+          {!activeNode && !activeModal && !activeMinigame && !viewfinderOpen && !pedalboardOpen && (
             <GameHUD
               act={storyState.currentAct}
               actTitle={currentActScript.title}
@@ -1088,19 +1260,84 @@ const GameRoot: React.FC = () => {
               currentTrack={currentTrack}
               onTriggerRewindHoldStart={startRewindHold}
               onTriggerRewindHoldEnd={cancelRewindHold}
-              onOpenSketchbook={() => setActiveModal('sketchbook')}
-              onOpenPause={() => setActiveModal('pause')}
+              onOpenSketchbook={() => {
+                setPedalboardOpen(false);
+                setSketchbookInitialTab('sketches');
+                setActiveModal('sketchbook');
+              }}
+              onOpenPause={() => {
+                setPedalboardOpen(false);
+                setActiveModal('pause');
+              }}
+              canSketch={!pedalboardOpen}
+              onOpenSketchViewfinder={openViewfinder}
+              onOpenPedalboard={() => {
+                void audioEngine.unlock();
+                setPedalboardOpen((prev) => !prev);
+              }}
+              pedalboardActiveCount={pedalboardActiveCount}
             />
           )}
+        </div>
+      )}
+
+      {/* Consequence Toasts (rendered above DialogueOverlay z-index: 40) */}
+      {phase === 'playing' && consequences.length > 0 && (
+        <div
+          className="hud-bottom"
+          style={{ bottom: '76px', zIndex: 55, pointerEvents: 'none' }}
+        >
+          <div className="consequence-stack" style={{ zIndex: 55, pointerEvents: 'none' }}>
+            {consequences.map((c) => (
+              <div key={c.id} className="consequence-toast animate-float-in">
+                <div
+                  className="font-typewriter"
+                  style={{ fontSize: '0.66rem', color: '#e6a64c', marginBottom: '2px' }}
+                >
+                  THIS ACTION WILL HAVE CONSEQUENCES
+                </div>
+                <div className="font-hand" style={{ fontSize: '1.22rem', lineHeight: 1.15 }}>
+                  {c.text}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {/* Living Ambient Chatter during free-roam exploration */}
       <AmbientChatter
         act={storyState.currentAct}
-        visible={phase === 'playing' && !activeNode && !activeModal && !activeMinigame}
+        visible={phase === 'playing' && !activeNode && !activeModal && !activeMinigame && !viewfinderOpen}
         storyState={storyState}
       />
+
+      {/* [F] Charcoal Sketch Viewfinder Overlay */}
+      {phase === 'playing' && viewfinderOpen && !activeNode && !activeModal && !activeMinigame && (
+        <SketchViewfinderOverlay
+          actTitle={currentActScript.title}
+          zoom={viewfinderZoom}
+          captureFlash={captureFlash}
+          capturedCount={capturedSketches.length}
+          onAdjustZoom={handleAdjustViewfinderZoom}
+          onCapture={handleCaptureSketch}
+          onClose={closeViewfinder}
+        />
+      )}
+
+      {/* [P] Guitar Pedalboard Overlay */}
+      {phase === 'playing' &&
+        pedalboardOpen &&
+        !activeNode &&
+        !activeModal &&
+        !activeMinigame &&
+        !viewfinderOpen && (
+          <PedalboardOverlay
+            state={pedalboard}
+            onToggle={handleTogglePedal}
+            onClose={() => setPedalboardOpen(false)}
+          />
+        )}
 
       {/* ====================================================================
           DIALOGUE & CHOICE OVERLAY
@@ -1225,12 +1462,18 @@ const GameRoot: React.FC = () => {
         <SketchbookModal
           storyState={storyState}
           currentTrack={currentTrack}
+          initialTab={sketchbookInitialTab}
+          jukeboxUnlockAll={phase === 'title'}
+          capturedSketches={capturedSketches}
           onPlayTrack={(trackId) => {
             void audioEngine.unlock();
             audioEngine.playTrack(trackId);
             setCurrentTrack(trackId);
           }}
-          onClose={() => setActiveModal(null)}
+          onClose={() => {
+            setActiveModal(null);
+            setSketchbookInitialTab('sketches');
+          }}
         />
       )}
 
@@ -1284,7 +1527,10 @@ const GameRoot: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
               <button
                 type="button"
-                onClick={() => setActiveModal('sketchbook')}
+                onClick={() => {
+                  setSketchbookInitialTab('sketches');
+                  setActiveModal('sketchbook');
+                }}
                 className="zine-btn"
               >
                 <BookOpen size={16} />
@@ -1614,6 +1860,12 @@ const GameRoot: React.FC = () => {
           onReturnToTitle={handleReturnToTitle}
         />
       )}
+
+      {/* Cinema Iris Curtain Transition */}
+      <div
+        className={`bsn-cinema-curtain ${curtainClosed ? 'is-closed' : 'is-open'}`}
+        aria-hidden="true"
+      />
     </div>
   );
 };

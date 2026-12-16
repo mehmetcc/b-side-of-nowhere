@@ -6,7 +6,6 @@ import {
   Disc3,
   Flame,
   GitBranch,
-  Layers,
   Pencil,
   Quote,
   Radio,
@@ -138,80 +137,396 @@ const ENDING_METADATA: Record<EndingId, EndingMeta> = {
 };
 
 const ENDING_STYLES = `
-  @keyframes ending-postcard-enter {
-    from { opacity: 0; transform: translateY(14px); }
+  @keyframes es-postcard-enter {
+    from { opacity: 0; transform: translateY(16px) rotate(-2.2deg); }
+    to { opacity: 1; transform: translateY(0) rotate(-1.4deg); }
+  }
+  @keyframes es-rise {
+    from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
   }
-  .ending-backdrop {
+
+  .es-backdrop {
     position: fixed;
     inset: 0;
     z-index: 70;
     pointer-events: auto;
     overflow-y: auto;
-    padding: 28px 16px 44px;
+    padding: clamp(22px, 4vh, 44px) 18px 48px;
     background:
-      radial-gradient(circle at 20% 15%, rgba(168, 50, 56, 0.2), transparent 46%),
-      radial-gradient(circle at 80% 85%, rgba(91, 192, 203, 0.14), transparent 48%),
-      #120d10;
+      radial-gradient(ellipse at 50% 0%, rgba(var(--es-accent-rgb), 0.14) 0%, transparent 55%),
+      radial-gradient(ellipse at 50% 110%, rgba(var(--es-secondary-rgb), 0.1) 0%, transparent 60%),
+      #0f0b0d;
+    color: #f4ecdc;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    color: var(--ink-charcoal, #1e191b);
   }
-  .ending-sheet {
-    width: min(1040px, 100%);
-    margin: 0 auto;
-    background-color: var(--paper-warm, #f4ebd9);
+  .es-backdrop::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
     background-image:
-      radial-gradient(circle at 90% 10%, rgba(217, 138, 43, 0.08) 0%, transparent 40%),
-      linear-gradient(180deg, rgba(255, 251, 243, 0.65) 0%, rgba(229, 215, 190, 0.45) 100%);
-    border: 2px solid #2b2225;
-    border-radius: 8px;
+      radial-gradient(rgba(255, 240, 210, 0.05) 1px, transparent 0),
+      repeating-linear-gradient(0deg, rgba(255, 248, 232, 0.012) 0 1px, transparent 1px 3px);
+    background-size: 22px 22px, 100% 3px;
+    mix-blend-mode: overlay;
+  }
+  .es-sheet {
+    position: relative;
+    z-index: 1;
+    width: min(980px, 100%);
+    margin: 0 auto;
+  }
+
+  /* Painted Polaroid postcard */
+  .es-postcard {
+    width: min(470px, 92%);
+    margin: 0 auto clamp(26px, 4vw, 40px);
+    background: #fbf6ea;
+    padding: 13px 13px 15px;
+    border-radius: 3px;
     box-shadow:
-      0 26px 70px rgba(0, 0, 0, 0.65),
-      -8px 8px 0 #261d20;
+      0 30px 70px rgba(0, 0, 0, 0.65),
+      0 6px 18px rgba(0, 0, 0, 0.45);
+    transform: rotate(-1.4deg);
+    animation: es-postcard-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .es-postcard-img {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
     overflow: hidden;
-    animation: ending-postcard-enter 0.35s ease-out;
+    background: var(--es-badge);
   }
-  .ending-stats-strip {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 12px;
-    padding: 18px 26px;
-    background: rgba(43, 34, 37, 0.055);
-    border-top: 2px dashed rgba(43, 34, 37, 0.22);
-    border-bottom: 2px dashed rgba(43, 34, 37, 0.22);
+  .es-postcard-img img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center center;
   }
-  .ending-columns {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 24px;
-    padding: 24px 26px;
+  .es-postcard-tint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
-  .ending-action-btn {
+  .es-postcard-stamp {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    padding: 4px 9px;
+    border-radius: 2px;
+    background: rgba(14, 10, 13, 0.78);
+    border: 1px solid var(--es-secondary);
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    color: #f4ecdc;
+  }
+  .es-postcard-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 4px 1px;
+    color: #241c1f;
+  }
+  .es-postcard-caption-date {
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    color: #8a7a70;
+    text-transform: uppercase;
+  }
+  .es-postcard-caption-note {
+    font-family: 'Caveat', cursive;
+    font-size: 19px;
+    line-height: 1;
+    color: #241c1f;
+    transform: rotate(-0.6deg);
+  }
+
+  /* Indie-film epilogue credits */
+  .es-credits {
+    text-align: center;
+    max-width: 720px;
+    margin: 0 auto clamp(28px, 4vw, 44px);
+  }
+  .es-kicker {
     display: inline-flex;
     align-items: center;
+    gap: 10px;
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--es-secondary);
+  }
+  .es-kicker::before,
+  .es-kicker::after {
+    content: '';
+    width: 34px;
+    height: 1px;
+    background: var(--es-secondary);
+    opacity: 0.6;
+  }
+  .es-title {
+    margin: 14px 0 10px;
+    font-family: 'Permanent Marker', cursive, sans-serif;
+    font-size: clamp(2rem, 4.6vw, 3.1rem);
+    line-height: 1.02;
+    color: #faf3e6;
+    text-shadow: 0 4px 26px rgba(0, 0, 0, 0.6);
+  }
+  .es-subtitle {
+    margin: 0 auto;
+    max-width: 56ch;
+    font-family: 'Caveat', cursive;
+    font-size: clamp(1.35rem, 2.4vw, 1.6rem);
+    line-height: 1.3;
+    color: #d9cbb2;
+  }
+  .es-quote {
+    margin: 26px auto 0;
+    padding: 0 18px;
+    font-family: 'Caveat', cursive;
+    font-size: clamp(1.3rem, 2.2vw, 1.5rem);
+    line-height: 1.4;
+    color: #efe3c8;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
     justify-content: center;
+    text-align: left;
+    max-width: 60ch;
+  }
+  .es-quote svg {
+    flex-shrink: 0;
+    margin-top: 5px;
+    color: var(--es-secondary);
+  }
+  .es-epilogue {
+    margin: 26px auto 0;
+    max-width: 64ch;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .es-epilogue p {
+    margin: 0;
+    font-size: 0.98rem;
+    line-height: 1.72;
+    color: #cfc3ac;
+  }
+
+  /* Stats strip */
+  .es-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    max-width: 820px;
+    margin: 0 auto clamp(34px, 4vw, 48px);
+    border-top: 1px solid rgba(244, 236, 220, 0.14);
+    border-bottom: 1px solid rgba(244, 236, 220, 0.14);
+  }
+  .es-stat {
+    padding: 18px 12px;
+    text-align: center;
+  }
+  .es-stat + .es-stat {
+    border-left: 1px solid rgba(244, 236, 220, 0.1);
+  }
+  .es-stat-icon {
+    display: inline-flex;
+    margin-bottom: 8px;
+    color: var(--es-secondary);
+  }
+  .es-stat-value {
+    font-family: 'Permanent Marker', cursive, sans-serif;
+    font-size: 1.9rem;
+    line-height: 1;
+    color: #faf3e6;
+  }
+  .es-stat-label {
+    margin-top: 6px;
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #a89c88;
+  }
+
+  /* Two-column breakdown */
+  .es-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: clamp(24px, 4vw, 48px);
+  }
+  .es-column-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 16px;
+    color: #f4ecdc;
+  }
+  .es-column-head h2 {
+    margin: 0;
+    font-family: 'Permanent Marker', cursive, sans-serif;
+    font-size: 1.25rem;
+    letter-spacing: 0.03em;
+    color: #f4ecdc;
+  }
+  .es-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .es-card {
+    background: rgba(244, 236, 220, 0.035);
+    border: 1px solid rgba(244, 236, 220, 0.1);
+    border-left: 2px solid var(--es-accent);
+    border-radius: 5px;
+    padding: 13px 15px;
+  }
+  .es-card--muted {
+    border-left-color: #6f635a;
+  }
+  .es-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     gap: 8px;
-    padding: 11px 20px;
-    border: 2px solid #1e191b;
-    border-radius: 6px;
+    margin-bottom: 4px;
+  }
+  .es-card-kicker {
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--es-secondary);
+  }
+  .es-card-title {
+    font-family: 'Permanent Marker', cursive, sans-serif;
+    font-size: 15px;
+    color: #f4ecdc;
+  }
+  .es-card-path {
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 10.5px;
+    color: #9c907e;
+    margin-top: 2px;
+  }
+  .es-card-note {
+    margin: 5px 0 0;
+    font-family: 'Caveat', cursive;
+    font-size: 16.5px;
+    line-height: 1.32;
+    color: #cdc1ab;
+  }
+  .es-card-note--skipped {
+    color: #8a7f70;
+  }
+  .es-standing {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .es-standing-name {
+    font-family: 'Permanent Marker', cursive, sans-serif;
+    font-size: 15px;
+    color: #f4ecdc;
+  }
+  .es-standing-role {
+    margin-left: 7px;
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    color: #9c907e;
+  }
+  .es-standing-score {
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #e6d9bf;
+    flex-shrink: 0;
+  }
+  .es-trust-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(244, 236, 220, 0.12);
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .es-trust-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+
+  /* Footer actions */
+  .es-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-top: clamp(34px, 5vw, 56px);
+    padding-top: 26px;
+    border-top: 1px solid rgba(244, 236, 220, 0.14);
+  }
+  .es-signoff {
+    font-family: 'Caveat', cursive;
+    font-size: 1.3rem;
+    color: #a89c88;
+  }
+  .es-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .es-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 12px 22px;
+    border: none;
+    border-radius: 999px;
     font-family: 'Special Elite', 'Courier New', monospace;
     font-size: 13px;
-    font-weight: 700;
+    letter-spacing: 0.06em;
     cursor: pointer;
-    transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+    transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   }
-  .ending-action-btn:hover {
+  .es-btn:hover {
     transform: translateY(-2px);
-    box-shadow: 3px 4px 0 #1e191b;
   }
+  .es-btn--replay {
+    background: var(--es-accent);
+    color: #fdf6ea;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  }
+  .es-btn--replay:hover {
+    filter: brightness(1.1);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5);
+  }
+  .es-btn--title {
+    background: transparent;
+    color: #cfc3ac;
+    box-shadow: inset 0 0 0 1px rgba(244, 236, 220, 0.28);
+  }
+  .es-btn--title:hover {
+    color: #f4ecdc;
+    box-shadow: inset 0 0 0 1px rgba(244, 236, 220, 0.6);
+  }
+
   @media (max-width: 640px) {
-    .ending-backdrop {
-      padding: 12px 10px 28px;
-    }
-    .ending-stats-strip,
-    .ending-columns {
-      padding: 16px;
-    }
+    .es-stats { grid-template-columns: 1fr; }
+    .es-stat + .es-stat { border-left: none; border-top: 1px solid rgba(244, 236, 220, 0.1); }
+    .es-footer { justify-content: center; text-align: center; }
+    .es-actions { justify-content: center; }
   }
 `;
 
@@ -235,369 +550,109 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
     storyState.collectedVinyls.includes(v.trackId),
   ).length;
 
+  const accentRgb = hexToRgb(meta.accentColor);
+  const secondaryRgb = hexToRgb(meta.secondaryColor);
+
+  const themeStyle = {
+    '--es-accent': meta.accentColor,
+    '--es-secondary': meta.secondaryColor,
+    '--es-badge': meta.badgeBg,
+    '--es-accent-rgb': accentRgb,
+    '--es-secondary-rgb': secondaryRgb,
+  } as React.CSSProperties;
+
   return (
     <div
-      className="ending-backdrop"
+      className="es-backdrop"
       role="region"
       aria-label={`Ending Breakdown: ${meta.title}`}
+      style={themeStyle}
     >
       <style>{ENDING_STYLES}</style>
 
-      <div className="ending-sheet">
-        {/* ================================================================ */}
-        {/* PAINTED EPILOGUE POSTCARD                                        */}
-        {/* ================================================================ */}
-        <div
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: 'clamp(210px, 31vw, 310px)',
-            overflow: 'hidden',
-            background: meta.badgeBg,
-            borderBottom: `3px solid ${meta.accentColor}`,
-          }}
-        >
-          {!postcardError ? (
-            <img
-              src={meta.postcardImg}
-              alt={meta.postcardAlt}
-              onError={() => setPostcardError(true)}
-              style={{
-                display: 'block',
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                objectPosition: 'center center',
-                filter: meta.postcardFilter,
-              }}
-            />
-          ) : null}
-
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: meta.postcardTintOverlay,
-              pointerEvents: 'none',
-            }}
-          />
-
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: '12px',
-              border: '1px dashed rgba(244, 235, 217, 0.34)',
-              borderRadius: '4px',
-              pointerEvents: 'none',
-            }}
-          />
-
-          <div
-            style={{
-              position: 'absolute',
-              top: '20px',
-              left: '22px',
-              padding: '4px 10px',
-              borderRadius: '3px',
-              background: 'rgba(18, 13, 16, 0.78)',
-              border: `1px solid ${meta.secondaryColor}`,
-              fontFamily: "'Special Elite', monospace",
-              fontSize: '10.5px',
-              letterSpacing: '0.1em',
-              color: '#f4ebd9',
-            }}
-          >
-            PINEHAVEN, OREGON // {meta.stampLabel}
-          </div>
-
-          <div
-            style={{
-              position: 'absolute',
-              bottom: '18px',
-              right: '22px',
-              fontFamily: "'Caveat', cursive",
-              fontSize: '20px',
-              color: '#faf3e5',
-              textShadow: '0 2px 8px rgba(0, 0, 0, 0.85)',
-            }}
-          >
-            Wish you were here on 91.7 FM
-          </div>
-        </div>
-
-        {/* ================================================================ */}
-        {/* EMOTIONAL POSTCARD HEADER & EPILOGUE                             */}
-        {/* ================================================================ */}
-        <header
-          style={{
-            position: 'relative',
-            padding: '28px 26px 24px',
-            background: meta.badgeBg,
-            color: '#f4ebd9',
-            borderBottom: `4px solid ${meta.accentColor}`,
-          }}
-        >
-          {/* Decorative Postcard Stamp + Postmark Waves */}
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: '16px',
-              marginBottom: '14px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div
-                style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: '10px',
-                  background: meta.accentColor,
-                  border: '2px solid #f4ebd9',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#faf3e5',
-                  flexShrink: 0,
-                  boxShadow: '0 6px 16px rgba(0, 0, 0, 0.35)',
-                }}
-              >
-                {meta.icon}
-              </div>
-              <div>
-                <div
-                  style={{
-                    fontFamily: "'Special Elite', monospace",
-                    fontSize: '12px',
-                    letterSpacing: '0.1em',
-                    color: meta.secondaryColor,
-                  }}
-                >
-                  {meta.code} // PINEHAVEN POSTCARD
-                </div>
-                <h1
-                  style={{
-                    margin: '4px 0 0',
-                    fontFamily: "'Permanent Marker', cursive, sans-serif",
-                    fontSize: 'clamp(1.5rem, 3.2vw, 2.25rem)',
-                    lineHeight: 1.12,
-                    color: '#faf3e5',
-                  }}
-                >
-                  {meta.title}
-                </h1>
-              </div>
-            </div>
-
-            {/* Perforated Postage Stamp */}
+      <div className="es-sheet">
+        {/* Painted Polaroid postcard */}
+        <figure className="es-postcard" aria-label={meta.postcardAlt}>
+          <div className="es-postcard-img">
+            {!postcardError ? (
+              <img
+                src={meta.postcardImg}
+                alt={meta.postcardAlt}
+                onError={() => setPostcardError(true)}
+                style={{ filter: meta.postcardFilter }}
+              />
+            ) : null}
             <div
-              style={{
-                padding: '8px 12px',
-                border: `2px dashed ${meta.secondaryColor}`,
-                borderRadius: '4px',
-                background: 'rgba(244, 235, 217, 0.08)',
-                textAlign: 'right',
-                fontFamily: "'Special Elite', monospace",
-              }}
-            >
-              <div style={{ fontSize: '10px', letterSpacing: '0.08em', color: meta.secondaryColor }}>
-                POSTMARKED OCT 15
-              </div>
-              <div style={{ fontSize: '12px', marginTop: '2px', color: '#f4ebd9' }}>
-                {meta.stampLabel}
-              </div>
-            </div>
+              aria-hidden="true"
+              className="es-postcard-tint"
+              style={{ background: meta.postcardTintOverlay }}
+            />
+            <div className="es-postcard-stamp">PINEHAVEN, OREGON // {meta.stampLabel}</div>
           </div>
+          <figcaption className="es-postcard-caption">
+            <span className="es-postcard-caption-date">POSTMARKED OCT 15 · ACT V</span>
+            <span className="es-postcard-caption-note">Wish you were here on 91.7 FM</span>
+          </figcaption>
+        </figure>
 
-          <p
-            style={{
-              margin: '0 0 14px',
-              fontFamily: "'Special Elite', monospace",
-              fontSize: '14px',
-              color: '#eadbc0',
-            }}
-          >
-            {meta.subtitle}
-          </p>
+        {/* Indie-film epilogue credits */}
+        <header className="es-credits">
+          <div className="es-kicker">{meta.code} — PINEHAVEN POSTCARD</div>
+          <h1 className="es-title">{meta.title}</h1>
+          <p className="es-subtitle">{meta.subtitle}</p>
 
-          <blockquote
-            style={{
-              margin: '0 0 16px',
-              padding: '12px 16px',
-              borderLeft: `3px solid ${meta.secondaryColor}`,
-              background: 'rgba(0, 0, 0, 0.24)',
-              borderRadius: '0 6px 6px 0',
-              fontFamily: "'Caveat', cursive",
-              fontSize: '21px',
-              lineHeight: 1.35,
-              color: '#f9efe0',
-              display: 'flex',
-              gap: '10px',
-              alignItems: 'flex-start',
-            }}
-          >
-            <Quote size={18} style={{ flexShrink: 0, marginTop: '4px', color: meta.secondaryColor }} />
+          <blockquote className="es-quote">
+            <Quote size={20} aria-hidden="true" />
             <span>{meta.quote}</span>
           </blockquote>
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '10px',
-              fontSize: '14px',
-              lineHeight: 1.6,
-              color: '#e8dcc7',
-              maxWidth: '82ch',
-            }}
-          >
+          <div className="es-epilogue">
             {meta.epilogue.map((para, index) => (
-              <p key={index} style={{ margin: 0 }}>
-                {para}
-              </p>
+              <p key={index}>{para}</p>
             ))}
           </div>
         </header>
 
-        {/* ================================================================ */}
-        {/* COLLECTIBLES & REWIND TELEMETRY STRIP                            */}
-        {/* ================================================================ */}
-        <section className="ending-stats-strip" aria-label="Journey Totals">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              padding: '12px 14px',
-              background: '#faf3e5',
-              border: '1.5px solid #2b2225',
-              borderRadius: '6px',
-            }}
-          >
-            <Pencil size={20} color="#a83238" />
-            <div>
-              <div
-                style={{
-                  fontFamily: "'Special Elite', monospace",
-                  fontSize: '11px',
-                  color: '#6b5b53',
-                }}
-              >
-                SKETCHES UNLOCKED
-              </div>
-              <div
-                style={{
-                  fontFamily: "'Permanent Marker', cursive, sans-serif",
-                  fontSize: '20px',
-                  color: '#1b1517',
-                }}
-              >
-                {sketchesUnlockedCount} / {SKETCH_CATALOG.length}
-              </div>
+        {/* Journey totals */}
+        <section className="es-stats" aria-label="Journey Totals">
+          <div className="es-stat">
+            <span className="es-stat-icon">
+              <Pencil size={20} aria-hidden="true" />
+            </span>
+            <div className="es-stat-value">
+              {sketchesUnlockedCount} / {SKETCH_CATALOG.length}
             </div>
+            <div className="es-stat-label">Sketches Unlocked</div>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              padding: '12px 14px',
-              background: '#faf3e5',
-              border: '1.5px solid #2b2225',
-              borderRadius: '6px',
-            }}
-          >
-            <Disc3 size={20} color="#c97b1e" />
-            <div>
-              <div
-                style={{
-                  fontFamily: "'Special Elite', monospace",
-                  fontSize: '11px',
-                  color: '#6b5b53',
-                }}
-              >
-                VINYLS COLLECTED
-              </div>
-              <div
-                style={{
-                  fontFamily: "'Permanent Marker', cursive, sans-serif",
-                  fontSize: '20px',
-                  color: '#1b1517',
-                }}
-              >
-                {vinylsCollectedCount} / {VINYL_CATALOG.length}
-              </div>
+          <div className="es-stat">
+            <span className="es-stat-icon">
+              <Disc3 size={20} aria-hidden="true" />
+            </span>
+            <div className="es-stat-value">
+              {vinylsCollectedCount} / {VINYL_CATALOG.length}
             </div>
+            <div className="es-stat-label">Vinyls Collected</div>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              padding: '12px 14px',
-              background: '#faf3e5',
-              border: '1.5px solid #2b2225',
-              borderRadius: '6px',
-            }}
-          >
-            <RotateCcw size={20} color="#2f7f8c" />
-            <div>
-              <div
-                style={{
-                  fontFamily: "'Special Elite', monospace",
-                  fontSize: '11px',
-                  color: '#6b5b53',
-                }}
-              >
-                WALKMAN REWINDS USED
-              </div>
-              <div
-                style={{
-                  fontFamily: "'Permanent Marker', cursive, sans-serif",
-                  fontSize: '20px',
-                  color: '#1b1517',
-                }}
-              >
-                {storyState.rewindCount}
-              </div>
-            </div>
+          <div className="es-stat">
+            <span className="es-stat-icon">
+              <RotateCcw size={20} aria-hidden="true" />
+            </span>
+            <div className="es-stat-value">{storyState.rewindCount}</div>
+            <div className="es-stat-label">Walkman Rewinds Used</div>
           </div>
         </section>
 
-        {/* ================================================================ */}
-        {/* TWO-COLUMN BREAKDOWN: 4 MAJOR CHOICES + TRUST STANDINGS          */}
-        {/* ================================================================ */}
-        <div className="ending-columns">
-          {/* 4 Major Choices Breakdown */}
+        {/* Two-column breakdown */}
+        <div className="es-columns">
           <section aria-label="Major Choices Made">
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '14px',
-              }}
-            >
-              <GitBranch size={18} color="#a83238" />
-              <h2
-                style={{
-                  margin: 0,
-                  fontFamily: "'Permanent Marker', cursive, sans-serif",
-                  fontSize: '20px',
-                  color: '#1b1517',
-                }}
-              >
-                Your 4 Major Choices
-              </h2>
+            <div className="es-column-head">
+              <GitBranch size={18} color={meta.accentColor} aria-hidden="true" />
+              <h2>Your 4 Major Choices</h2>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="es-list">
               {MAJOR_CHOICE_SUMMARY_META.map((item) => {
                 const recorded = storyState.majorChoices[item.choiceId];
                 const matchingOption = recorded
@@ -607,84 +662,29 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
                 return (
                   <article
                     key={item.choiceId}
-                    style={{
-                      background: '#faf3e5',
-                      border: '1.5px solid #2b2225',
-                      borderLeft: `4px solid ${recorded ? meta.accentColor : '#8a7c73'}`,
-                      borderRadius: '5px',
-                      padding: '12px 14px',
-                      boxShadow: '2px 3px 0 rgba(35, 27, 30, 0.12)',
-                    }}
+                    className={`es-card ${recorded ? '' : 'es-card--muted'}`}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '8px',
-                        marginBottom: '4px',
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontFamily: "'Special Elite', monospace",
-                          fontSize: '11px',
-                          color: '#7a2f32',
-                        }}
-                      >
+                    <div className="es-card-top">
+                      <span className="es-card-kicker">
                         ACT {ROMAN_ACTS[item.act]} // {item.promptTitle}
                       </span>
                       {recorded ? (
-                        <CheckCircle2 size={15} color="#2d7a6e" />
+                        <CheckCircle2 size={15} color="#57c2a2" aria-hidden="true" />
                       ) : (
-                        <CircleDashed size={15} color="#7a6d65" />
+                        <CircleDashed size={15} color="#8a7f70" aria-hidden="true" />
                       )}
                     </div>
 
                     {recorded ? (
                       <>
-                        <div
-                          style={{
-                            fontFamily: "'Permanent Marker', cursive, sans-serif",
-                            fontSize: '15px',
-                            color: '#1b1517',
-                          }}
-                        >
-                          {recorded.title}
-                        </div>
+                        <div className="es-card-title">{recorded.title}</div>
                         {matchingOption && matchingOption.label !== recorded.title && (
-                          <div
-                            style={{
-                              fontFamily: "'Special Elite', monospace",
-                              fontSize: '11px',
-                              color: '#5a4a44',
-                              marginTop: '2px',
-                            }}
-                          >
-                            Path: {matchingOption.label}
-                          </div>
+                          <div className="es-card-path">Path: {matchingOption.label}</div>
                         )}
-                        <p
-                          style={{
-                            margin: '5px 0 0',
-                            fontFamily: "'Caveat', cursive",
-                            fontSize: '17px',
-                            lineHeight: 1.32,
-                            color: '#342a2d',
-                          }}
-                        >
-                          {recorded.summary}
-                        </p>
+                        <p className="es-card-note">{recorded.summary}</p>
                       </>
                     ) : (
-                      <p
-                        style={{
-                          margin: '4px 0 0',
-                          fontFamily: "'Caveat', cursive",
-                          fontSize: '17px',
-                          color: '#6b5b53',
-                        }}
-                      >
+                      <p className="es-card-note es-card-note--skipped">
                         Choice skipped via chapter jump.
                       </p>
                     )}
@@ -694,30 +694,13 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
             </div>
           </section>
 
-          {/* Final Character Trust Standings */}
           <section aria-label="Final Character Trust Standings">
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '14px',
-              }}
-            >
-              <Users size={18} color="#2f7f8c" />
-              <h2
-                style={{
-                  margin: 0,
-                  fontFamily: "'Permanent Marker', cursive, sans-serif",
-                  fontSize: '20px',
-                  color: '#1b1517',
-                }}
-              >
-                Final Character Standings
-              </h2>
+            <div className="es-column-head">
+              <Users size={18} color={meta.secondaryColor} aria-hidden="true" />
+              <h2>Final Character Standings</h2>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="es-list">
               {CHARACTER_BIOS.map((bio) => {
                 const trustScore = Math.max(
                   0,
@@ -727,57 +710,13 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
                 const note = isHighTrust ? bio.highTrustNote : bio.lowTrustNote;
 
                 return (
-                  <article
-                    key={bio.id}
-                    style={{
-                      background: '#faf3e5',
-                      border: '1.5px solid #2b2225',
-                      borderRadius: '5px',
-                      padding: '11px 14px',
-                      boxShadow: '2px 3px 0 rgba(35, 27, 30, 0.12)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'baseline',
-                        gap: '8px',
-                        marginBottom: '6px',
-                      }}
-                    >
+                  <article key={bio.id} className="es-card es-card--muted">
+                    <div className="es-standing">
                       <div>
-                        <span
-                          style={{
-                            fontFamily: "'Permanent Marker', cursive, sans-serif",
-                            fontSize: '16px',
-                            color: '#1b1517',
-                          }}
-                        >
-                          {bio.name}
-                        </span>
-                        <span
-                          style={{
-                            marginLeft: '8px',
-                            fontFamily: "'Special Elite', monospace",
-                            fontSize: '11px',
-                            color: '#6b5b53',
-                          }}
-                        >
-                          {bio.role}
-                        </span>
+                        <span className="es-standing-name">{bio.name}</span>
+                        <span className="es-standing-role">{bio.role}</span>
                       </div>
-                      <span
-                        style={{
-                          fontFamily: "'Special Elite', monospace",
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          color: '#231b1e',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {trustScore} / 100
-                      </span>
+                      <span className="es-standing-score">{trustScore} / 100</span>
                     </div>
 
                     <div
@@ -786,36 +725,15 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-label={`${bio.name} final trust`}
-                      style={{
-                        width: '100%',
-                        height: '8px',
-                        borderRadius: '999px',
-                        background: '#e0d3bb',
-                        border: '1px solid #2b2225',
-                        overflow: 'hidden',
-                        marginBottom: '7px',
-                      }}
+                      className="es-trust-track"
                     >
                       <div
-                        style={{
-                          width: `${trustScore}%`,
-                          height: '100%',
-                          background: bio.themeColor,
-                        }}
+                        className="es-trust-fill"
+                        style={{ width: `${trustScore}%`, background: bio.themeColor }}
                       />
                     </div>
 
-                    <p
-                      style={{
-                        margin: 0,
-                        fontFamily: "'Caveat', cursive",
-                        fontSize: '16.5px',
-                        lineHeight: 1.32,
-                        color: '#342a2d',
-                      }}
-                    >
-                      {note}
-                    </p>
+                    <p className="es-card-note">{note}</p>
                   </article>
                 );
               })}
@@ -823,56 +741,29 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
           </section>
         </div>
 
-        {/* ================================================================ */}
-        {/* FOOTER ACTIONS: CHAPTER SELECT / PLAY AGAIN & TITLE              */}
-        {/* ================================================================ */}
-        <footer
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            padding: '18px 26px',
-            background: '#eadcc3',
-            borderTop: '2px solid #2b2225',
-          }}
-        >
-          <span
-            style={{
-              fontFamily: "'Caveat', cursive",
-              fontSize: '18px',
-              color: '#4f3f3a',
-            }}
-          >
+        {/* Footer actions */}
+        <footer className="es-footer">
+          <span className="es-signoff">
             B-Side of Nowhere — Thank you for listening on 91.7 FM.
           </span>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+          <div className="es-actions">
             <button
               type="button"
-              className="ending-action-btn"
+              className="es-btn es-btn--replay"
               onClick={onReplayChapters}
-              style={{
-                background: '#a83238',
-                color: '#faf3e5',
-              }}
             >
-              <Layers size={15} />
-              <span>Play Again / Chapter Select</span>
+              <RotateCcw size={15} aria-hidden="true" />
+              <span>Replay</span>
             </button>
 
             <button
               type="button"
-              className="ending-action-btn"
+              className="es-btn es-btn--title"
               onClick={onReturnToTitle}
-              style={{
-                background: '#231b1e',
-                color: '#f4ebd9',
-              }}
             >
-              <ArrowLeft size={15} />
-              <span>Return to Title</span>
+              <ArrowLeft size={15} aria-hidden="true" />
+              <span>Title</span>
             </button>
           </div>
         </footer>
@@ -880,5 +771,24 @@ export const EndingSummary: React.FC<EndingSummaryProps> = ({
     </div>
   );
 };
+
+function hexToRgb(hex: string): string {
+  const normalized = hex.replace('#', '');
+  const full =
+    normalized.length === 3
+      ? normalized
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : normalized;
+  const int = parseInt(full, 16);
+  if (Number.isNaN(int) || full.length !== 6) {
+    return '168, 50, 56';
+  }
+  const r = (int >> 16) & 255;
+  const g = (int >> 8) & 255;
+  const b = int & 255;
+  return `${r}, ${g}, ${b}`;
+}
 
 export default EndingSummary;

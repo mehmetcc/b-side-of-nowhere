@@ -772,13 +772,19 @@ export function buildAct1Scene(): SceneBuilderResult {
 
   const customTextures: THREE.Texture[] = [];
 
+  const lights: THREE.Light[] = [];
+  const trackLight = <T extends THREE.Light>(light: T): T => {
+    lights.push(light);
+    return light;
+  };
+
   // ---------------------------------------------------------------------------
   // 1. Golden-hour Lighting
   // ---------------------------------------------------------------------------
-  const hemiLight = new THREE.HemisphereLight(0xffddb0, 0x4c3648, 0.78);
+  const hemiLight = trackLight(new THREE.HemisphereLight(0xffddb0, 0x4c3648, 0.78));
   group.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffb468, 2.25);
+  const sunLight = trackLight(new THREE.DirectionalLight(0xffb468, 2.25));
   sunLight.position.set(16, 8.5, 11);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
@@ -792,11 +798,16 @@ export function buildAct1Scene(): SceneBuilderResult {
   sunLight.shadow.normalBias = 0.02;
   group.add(sunLight);
 
-  const bedroomFillLight = new THREE.PointLight(0xffcf8a, 1.4, 11, 1.45);
+  const bedroomFillLight = trackLight(new THREE.PointLight(0xffcf8a, 1.4, 11, 1.45));
   bedroomFillLight.position.set(-1.0, 2.55, -1.6);
   group.add(bedroomFillLight);
 
-  const porchLight = new THREE.PointLight(0xffbd70, 1.35, 8.5, 1.55);
+  // Warm golden-hour sunset bounce spilling inside through the open French doors
+  const bedroomSunsetBounce = trackLight(new THREE.PointLight(0xff9c52, 1.15, 8.5, 1.45));
+  bedroomSunsetBounce.position.set(-0.45, 0.85, 0.55);
+  group.add(bedroomSunsetBounce);
+
+  const porchLight = trackLight(new THREE.PointLight(0xffb462, 1.45, 9.5, 1.45));
   porchLight.position.set(-0.2, 2.45, 2.45);
   group.add(porchLight);
 
@@ -1241,7 +1252,7 @@ export function buildAct1Scene(): SceneBuilderResult {
   deskBulbHalo.position.set(0, 0.36, -0.088);
   deskLampProp.add(deskBulbHalo);
 
-  const deskAmberBulbLight = new THREE.PointLight(0xffb964, 1.05, 3.4, 1.7);
+  const deskAmberBulbLight = trackLight(new THREE.PointLight(0xffb964, 1.05, 3.4, 1.7));
   deskAmberBulbLight.position.set(0, 0.35, -0.09);
   deskLampProp.add(deskAmberBulbLight);
   group.add(deskLampProp);
@@ -1267,6 +1278,10 @@ export function buildAct1Scene(): SceneBuilderResult {
   );
   porchWallLampBulb.position.set(0, 0.17, 0.06);
   porchWallLampProp.add(porchWallLampBulb);
+
+  const porchSconceLight = trackLight(new THREE.PointLight(0xffa952, 1.35, 7.2, 1.6));
+  porchSconceLight.position.set(0, 0.13, 0.12);
+  porchWallLampProp.add(porchSconceLight);
   group.add(porchWallLampProp);
 
   // Sheer curtains at the open French doors billowing softly in the October breeze
@@ -1429,6 +1444,22 @@ export function buildAct1Scene(): SceneBuilderResult {
   mercuryComet.rotation.y = 0.28;
   group.add(mercuryComet);
 
+  // Subtle golden-hour rim/spot highlight framing the 1963 Mercury Comet on the wet asphalt
+  const cometRimTarget = new THREE.Object3D();
+  cometRimTarget.position.set(-1.05, 0.68, 9.15);
+  group.add(cometRimTarget);
+
+  const cometRimSpot = trackLight(
+    new THREE.SpotLight(0xffbe6e, 5.2, 13.5, Math.PI * 0.23, 0.78, 1.3),
+  );
+  cometRimSpot.position.set(-3.8, 3.25, 12.6);
+  cometRimSpot.target = cometRimTarget;
+  group.add(cometRimSpot);
+
+  const cometAsphaltSheen = trackLight(new THREE.PointLight(0xffa85c, 0.95, 6.5, 1.6));
+  cometAsphaltSheen.position.set(-1.25, 1.15, 11.35);
+  group.add(cometAsphaltSheen);
+
   const judeRig = createCharacterRig('jude', { heldProp: 'guitar' });
   judeRig.root.position.set(1.65, -0.058, 8.4);
   judeRig.root.rotation.y = 2.78;
@@ -1464,7 +1495,7 @@ export function buildAct1Scene(): SceneBuilderResult {
   streetLampHeadPivot.rotation.y = -Math.PI * 0.45;
   streetLampAnchor.add(streetLampHeadPivot);
 
-  const streetLampLight = new THREE.PointLight(0xffb45c, 2.35, 14.5, 1.5);
+  const streetLampLight = trackLight(new THREE.PointLight(0xffb45c, 2.35, 14.5, 1.5));
   streetLampLight.position.set(0, 3.04, 1.05);
   streetLampHeadPivot.add(streetLampLight);
 
@@ -1611,18 +1642,18 @@ export function buildAct1Scene(): SceneBuilderResult {
   };
 
   const colliders: AABB[] = [
-    // Bedroom perimeter walls
-    { minX: -6.25, maxX: -5.92, minZ: -5.15, maxZ: 1.7 }, // West wall
-    { minX: -6.15, maxX: 4.15, minZ: -5.25, maxZ: -4.9 }, // North wall
-    { minX: 3.92, maxX: 4.25, minZ: -5.15, maxZ: 1.7 }, // East wall
+    // Bedroom perimeter walls (thin colliders matching 0.18m wall segments for clean camera ray-occlusion)
+    { minX: -6.17, maxX: -5.99, minZ: -5.17, maxZ: 1.69 }, // West wall
+    { minX: -6.17, maxX: 4.17, minZ: -5.17, maxZ: -4.99 }, // North wall
+    { minX: 3.99, maxX: 4.17, minZ: -5.17, maxZ: 1.69 }, // East wall
 
-    // South wall segments flanking the open French doors (X: -2.08..1.68 open)
-    { minX: -6.15, maxX: -2.08, minZ: 1.48, maxZ: 1.74 },
-    { minX: 1.68, maxX: 4.15, minZ: 1.48, maxZ: 1.74 },
+    // South wall segments flanking the open French doors (X: -2.10..1.70 completely clear & walkable)
+    { minX: -6.17, maxX: -2.10, minZ: 1.51, maxZ: 1.69 },
+    { minX: 1.70, maxX: 4.17, minZ: 1.51, maxZ: 1.69 },
 
     // Open French door leaves tucked along porch edges
-    { minX: -2.62, maxX: -2.04, minZ: 1.68, maxZ: 2.52 },
-    { minX: 1.64, maxX: 2.22, minZ: 1.68, maxZ: 2.52 },
+    { minX: -2.55, maxX: -2.08, minZ: 1.66, maxZ: 2.52 },
+    { minX: 1.68, maxX: 2.15, minZ: 1.66, maxZ: 2.52 },
 
     // Porch railings (steps X: -2.08..1.68 open)
     { minX: -6.15, maxX: -2.08, minZ: 3.28, maxZ: 3.52 },
@@ -1768,8 +1799,11 @@ export function buildAct1Scene(): SceneBuilderResult {
     deskBulbGlowMat.emissiveIntensity = 1.85 + Math.sin(elapsed * 4.4) * 0.12;
     deskBulbHaloMat.opacity = 0.23 + Math.sin(elapsed * 4.4) * 0.03;
 
-    porchLight.intensity = 1.35 + Math.sin(elapsed * 2.1 + 0.7) * 0.08;
-    porchWallLampBulbMat.emissiveIntensity = 1.45 + Math.sin(elapsed * 2.1 + 0.7) * 0.12;
+    const porchPulse = Math.sin(elapsed * 2.1 + 0.7);
+    porchLight.intensity = 1.45 + porchPulse * 0.08;
+    porchSconceLight.intensity = 1.35 + porchPulse * 0.1;
+    porchWallLampBulbMat.emissiveIntensity = 1.55 + porchPulse * 0.12;
+    bedroomSunsetBounce.intensity = 1.15 + Math.sin(elapsed * 0.9) * 0.05;
 
     const lampBuzz = Math.sin(elapsed * 3.1 + 1.4) * 0.08 + Math.sin(elapsed * 9.7) * 0.03;
     streetLampLight.intensity = 2.35 + lampBuzz;
@@ -1871,9 +1905,12 @@ export function buildAct1Scene(): SceneBuilderResult {
 
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
+    const sceneLights = new Set<THREE.Light>(lights);
 
     group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
+      if (obj instanceof THREE.Light) {
+        sceneLights.add(obj);
+      } else if (obj instanceof THREE.Mesh) {
         geometries.add(obj.geometry);
         if (Array.isArray(obj.material)) {
           for (const mat of obj.material) materials.add(mat);
@@ -1882,6 +1919,13 @@ export function buildAct1Scene(): SceneBuilderResult {
         }
       }
     });
+
+    for (const light of sceneLights) {
+      light.dispose();
+      light.removeFromParent();
+    }
+    lights.length = 0;
+    cometRimTarget.removeFromParent();
 
     for (const geom of geometries) {
       geom.dispose();

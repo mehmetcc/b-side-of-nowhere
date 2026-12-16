@@ -92,56 +92,29 @@ function updateRealCharacterAnimation(
 ): void {
   const userData = rig.root.userData;
   const mixer = userData.mixer as THREE.AnimationMixer;
-  const modelKind = userData.modelKind as 'mixamo' | 'cesium' | undefined;
   const actions = (userData.actions ?? {}) as RealRigActions;
   const isWalking = rig.pose === 'walk' && (moveSpeed === undefined || moveSpeed > 0.05);
 
-  if (modelKind === 'cesium') {
-    const walkAction = actions.walk;
-    if (walkAction) {
-      walkAction.enabled = true;
-      walkAction.setEffectiveWeight(1);
-      if (isWalking) {
-        walkAction.paused = false;
-        walkAction.setEffectiveTimeScale(
-          THREE.MathUtils.clamp((moveSpeed ?? 1.8) / 1.8, 0.7, 1.55),
-        );
-      } else {
-        walkAction.paused = true;
-        const duration = walkAction.getClip().duration;
-        const standFrame = Math.min(0.28, duration * 0.5);
-        if (duration > 1e-4) {
-          const wrapped = ((walkAction.time % duration) + duration) % duration;
-          const target = wrapped > standFrame + duration * 0.5 ? standFrame + duration : standFrame;
-          const damped = damp(wrapped, target, 7.5, safeDt);
-          walkAction.time = damped >= duration ? damped - duration : damped;
-        } else {
-          walkAction.time = 0;
-        }
-      }
-    }
-  } else {
-    const idleAction = actions.idle;
-    const walkAction = actions.walk;
-    const prevBlend = typeof userData.walkBlend === 'number' ? userData.walkBlend : 0;
-    const nextBlend = damp(prevBlend, isWalking ? 1 : 0, 8.5, safeDt);
-    userData.walkBlend = nextBlend;
+  const idleAction = actions.idle;
+  const walkAction = actions.walk;
+  const prevBlend = typeof userData.walkBlend === 'number' ? userData.walkBlend : 0;
+  const nextBlend = damp(prevBlend, isWalking ? 1 : 0, 8.5, safeDt);
+  userData.walkBlend = nextBlend;
 
-    if (idleAction && walkAction) {
-      idleAction.enabled = true;
-      walkAction.enabled = true;
-      idleAction.setEffectiveWeight(1 - nextBlend);
-      walkAction.setEffectiveWeight(nextBlend);
-      walkAction.setEffectiveTimeScale(
-        THREE.MathUtils.clamp((moveSpeed ?? 1.8) / 1.8, 0.65, 1.6),
-      );
-    } else if (idleAction) {
-      idleAction.enabled = true;
-      idleAction.setEffectiveWeight(1);
-    } else if (walkAction) {
-      walkAction.enabled = true;
-      walkAction.setEffectiveWeight(1);
-    }
+  if (idleAction && walkAction) {
+    idleAction.enabled = true;
+    walkAction.enabled = true;
+    idleAction.setEffectiveWeight(1 - nextBlend);
+    walkAction.setEffectiveWeight(nextBlend);
+    walkAction.setEffectiveTimeScale(
+      THREE.MathUtils.clamp((moveSpeed ?? 1.8) / 1.8, 0.65, 1.6),
+    );
+  } else if (idleAction) {
+    idleAction.enabled = true;
+    idleAction.setEffectiveWeight(1);
+  } else if (walkAction) {
+    walkAction.enabled = true;
+    walkAction.setEffectiveWeight(1);
   }
 
   mixer.update(safeDt);

@@ -77,6 +77,11 @@ export function buildAct2Scene(): SceneBuilderResult {
 
   const localTextures: THREE.Texture[] = [];
   const sharedTextures = new Set<THREE.Texture>();
+  const lights: THREE.Light[] = [];
+  const trackLight = <T extends THREE.Light>(light: T): T => {
+    lights.push(light);
+    return light;
+  };
 
   const trackSharedTex = (
     id: PainterlyTextureId,
@@ -166,6 +171,15 @@ export function buildAct2Scene(): SceneBuilderResult {
     metalness: 0.08,
     rimColor: 0x45e8ff,
     rimStrength: 0.24,
+  });
+
+  const wetBarTopMat = new THREE.MeshPhysicalMaterial({
+    color: 0x56281c,
+    map: trackSharedTex('wood_floor', 2, 1),
+    roughness: 0.14,
+    metalness: 0.12,
+    clearcoat: 0.94,
+    clearcoatRoughness: 0.1,
   });
 
   const chromeMat = createPainterlyMaterial({
@@ -585,6 +599,7 @@ export function buildAct2Scene(): SceneBuilderResult {
     { x: 2.0, targetX: 1.5, targetZ: -4.9, baseColor: 0xe6369c, victoryColor: 0xff6ac8, phase: 3.8 },
   ];
 
+  const stageSpotTargets: THREE.Object3D[] = [];
   for (const cfg of spotConfigs) {
     const can = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.24, 12), darkMetalMat);
     can.position.set(cfg.x, 4.02, -3.25);
@@ -594,8 +609,9 @@ export function buildAct2Scene(): SceneBuilderResult {
     const targetObj = new THREE.Object3D();
     targetObj.position.set(cfg.targetX, stageTop, cfg.targetZ);
     group.add(targetObj);
+    stageSpotTargets.push(targetObj);
 
-    const spot = new THREE.SpotLight(cfg.baseColor, 24, 13, 0.44, 0.62, 1.35);
+    const spot = trackLight(new THREE.SpotLight(cfg.baseColor, 24, 13, 0.44, 0.62, 1.35));
     spot.position.set(cfg.x, 3.96, -3.32);
     spot.target = targetObj;
     spot.castShadow = true;
@@ -627,10 +643,18 @@ export function buildAct2Scene(): SceneBuilderResult {
     });
   }
 
-  // Warm amber upstage rim light so band gear & silhouettes pop against the brick wall
-  const upstageRimLight = new THREE.PointLight(0xff9b44, 1.55, 7.5, 1.5);
-  upstageRimLight.position.set(-0.6, 2.6, -5.9);
+  // Warm amber upstage back-rim lights behind drum kit & amps for deep stage contrast
+  const upstageRimLight = trackLight(new THREE.PointLight(0xff8e32, 2.65, 8.8, 1.45));
+  upstageRimLight.position.set(-0.45, 2.35, -6.25);
   group.add(upstageRimLight);
+
+  const upstageAmpRimLeft = trackLight(new THREE.PointLight(0xff9438, 1.85, 5.8, 1.55));
+  upstageAmpRimLeft.position.set(-2.55, 1.75, -6.15);
+  group.add(upstageAmpRimLeft);
+
+  const upstageAmpRimRight = trackLight(new THREE.PointLight(0xff9438, 1.85, 5.8, 1.55));
+  upstageAmpRimRight.position.set(1.85, 1.75, -6.25);
+  group.add(upstageAmpRimRight);
 
   // ---------------------------------------------------------------------------
   // 3. NEON BAR & COLE + "THE STATIC ROOM" SIGN (East Wall North, X: 5..7.9, Z: -5.5..-1.1)
@@ -645,7 +669,7 @@ export function buildAct2Scene(): SceneBuilderResult {
   barBase.receiveShadow = true;
   barGroup.add(barBase);
 
-  const barTop = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.08, 4.35), mahoganyMat);
+  const barTop = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.08, 4.35), wetBarTopMat);
   barTop.position.set(5.52, 1.08, -3.3);
   barTop.castShadow = true;
   barTop.receiveShadow = true;
@@ -699,12 +723,28 @@ export function buildAct2Scene(): SceneBuilderResult {
   );
   barLampCord.position.set(5.52, 4.28, -3.3);
   barGroup.add(barLampCord);
-  const barLampLight = new THREE.PointLight(0x5aeaff, 1.75, 5.5, 1.55);
+  const barLampLight = trackLight(new THREE.PointLight(0x5aeaff, 1.75, 5.5, 1.55));
   barLampLight.position.set(5.52, 2.95, -3.3);
   barGroup.add(barLampLight);
 
+  // Smooth neon reflection highlight sweeping across the wet bar counter & framing Cole/bar patrons
+  const barNeonSheenTarget = new THREE.Object3D();
+  barNeonSheenTarget.position.set(5.22, 1.12, -2.55);
+  group.add(barNeonSheenTarget);
+
+  const barNeonSheenSpot = trackLight(
+    new THREE.SpotLight(0x46efff, 6.2, 7.8, Math.PI * 0.28, 0.84, 1.35),
+  );
+  barNeonSheenSpot.position.set(7.4, 2.55, -4.65);
+  barNeonSheenSpot.target = barNeonSheenTarget;
+  group.add(barNeonSheenSpot);
+
+  const barRimLight = trackLight(new THREE.PointLight(0x48ebff, 1.35, 5.2, 1.5));
+  barRimLight.position.set(5.1, 1.48, -3.3);
+  barGroup.add(barRimLight);
+
   // Warm amber back-bar shelf glow framing Cole against the neon cyan sign
-  const backBarAmberLight = new THREE.PointLight(0xff9d48, 1.45, 4.4, 1.6);
+  const backBarAmberLight = trackLight(new THREE.PointLight(0xff9d48, 1.75, 4.6, 1.55));
   backBarAmberLight.position.set(7.35, 1.75, -3.3);
   barGroup.add(backBarAmberLight);
 
@@ -869,7 +909,7 @@ export function buildAct2Scene(): SceneBuilderResult {
   onAirLight.position.set(-0.25, 1.6, 0);
   kpineGroup.add(onAirLight);
 
-  const kpineDeskBounce = new THREE.PointLight(0x64dcff, 1.15, 3.6, 1.7);
+  const kpineDeskBounce = trackLight(new THREE.PointLight(0x64dcff, 1.35, 3.8, 1.65));
   kpineDeskBounce.position.set(-0.35, 1.45, 0);
   kpineGroup.add(kpineDeskBounce);
 
@@ -1311,18 +1351,18 @@ export function buildAct2Scene(): SceneBuilderResult {
   // ---------------------------------------------------------------------------
   // 9. AMBIENT CLUB LIGHTING & LIVING CLUB CROWD
   // ---------------------------------------------------------------------------
-  const hemiLight = new THREE.HemisphereLight(0x825cb2, 0x1a1024, 0.62);
+  const hemiLight = trackLight(new THREE.HemisphereLight(0x825cb2, 0x1a1024, 0.5));
   group.add(hemiLight);
 
-  const danceFloorFill = new THREE.PointLight(0xd93fa2, 1.95, 11.5, 1.35);
+  const danceFloorFill = trackLight(new THREE.PointLight(0xd93fa2, 1.95, 11.5, 1.35));
   danceFloorFill.position.set(-0.8, 3.6, -0.8);
   group.add(danceFloorFill);
 
-  const greenroomFill = new THREE.PointLight(0xffae5e, 1.85, 8.5, 1.4);
+  const greenroomFill = trackLight(new THREE.PointLight(0xffae5e, 1.85, 8.5, 1.4));
   greenroomFill.position.set(-11.2, 2.78, 0.2);
   group.add(greenroomFill);
 
-  const archwayVioletRim = new THREE.PointLight(0x8864c8, 0.85, 5.0, 1.6);
+  const archwayVioletRim = trackLight(new THREE.PointLight(0x8864c8, 1.15, 5.5, 1.55));
   archwayVioletRim.position.set(-8.3, 2.6, 0.2);
   group.add(archwayVioletRim);
 
@@ -1399,9 +1439,14 @@ export function buildAct2Scene(): SceneBuilderResult {
     // Exterior voids outside L/T-shaped club + greenroom footprint
     { minX: -14.5, maxX: -8.0, minZ: -7.5, maxZ: -4.0 },
     { minX: -14.5, maxX: -8.0, minZ: 5.0, maxZ: 7.5 },
-    // Dividing wall leaving wide 3.5m archway (Z: -1.5..2.0)
-    { minX: -8.25, maxX: -7.75, minZ: -7.0, maxZ: -1.5 },
-    { minX: -8.25, maxX: -7.75, minZ: 2.0, maxZ: 7.0 },
+    // Main club & greenroom outer perimeter walls (thin colliders for WASM camera ray-occlusion)
+    { minX: -8.14, maxX: 8.14, minZ: -7.14, maxZ: -6.96 },
+    { minX: -8.14, maxX: 8.14, minZ: 6.96, maxZ: 7.14 },
+    { minX: 7.96, maxX: 8.14, minZ: -7.14, maxZ: 7.14 },
+    { minX: -14.14, maxX: -13.96, minZ: -4.14, maxZ: 5.14 },
+    // Dividing wall around greenroom leaving wide 3.5m archway (Z: -1.5..2.0) completely open
+    { minX: -8.14, maxX: -7.86, minZ: -7.0, maxZ: -1.5 },
+    { minX: -8.14, maxX: -7.86, minZ: 2.0, maxZ: 7.0 },
     // Elevated Stage
     { minX: -4.25, maxX: 2.85, minZ: -6.85, maxZ: -3.35 },
     // Neon Bar & Barstools + Behind-Bar
@@ -1606,6 +1651,11 @@ export function buildAct2Scene(): SceneBuilderResult {
     danceFloorFill.intensity =
       (isGigDone ? 2.5 : 1.95) + beatEnergy * (isGigDone ? 1.4 : 0.95);
 
+    const rimDrive = (isGigDone ? 1.25 : 1.0) + beatEnergy * (isGigDone ? 0.55 : 0.35);
+    upstageRimLight.intensity = 2.65 * rimDrive;
+    upstageAmpRimLeft.intensity = 1.85 * rimDrive;
+    upstageAmpRimRight.intensity = 1.85 * rimDrive;
+
     // Audio-reactive neon bar pulse
     const barPulse =
       0.85 +
@@ -1618,6 +1668,8 @@ export function buildAct2Scene(): SceneBuilderResult {
       neonLight.intensity = (isGigDone ? 1.6 : 1.2) * barPulse;
     }
     barUnderStripMat.emissiveIntensity = (isGigDone ? 2.1 : 1.55) * barPulse;
+    barNeonSheenSpot.intensity = (isGigDone ? 7.2 : 6.2) * (0.9 + beatEnergy * 0.25);
+    barRimLight.intensity = (isGigDone ? 1.55 : 1.35) * (0.92 + beatEnergy * 0.22);
 
     // Audio-reactive amp speaker cabinet vibration
     const ampDrive = beatEnergy * gigMultiplier;
@@ -1715,9 +1767,12 @@ export function buildAct2Scene(): SceneBuilderResult {
 
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
+    const sceneLights = new Set<THREE.Light>(lights);
 
     group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
+      if (obj instanceof THREE.Light) {
+        sceneLights.add(obj);
+      } else if (obj instanceof THREE.Mesh) {
         geometries.add(obj.geometry);
         const mat = obj.material;
         if (Array.isArray(mat)) {
@@ -1727,6 +1782,17 @@ export function buildAct2Scene(): SceneBuilderResult {
         }
       }
     });
+
+    for (const light of sceneLights) {
+      light.dispose();
+      light.removeFromParent();
+    }
+    lights.length = 0;
+    barNeonSheenTarget.removeFromParent();
+    for (const target of stageSpotTargets) {
+      target.removeFromParent();
+    }
+    stageSpotTargets.length = 0;
 
     for (const geom of geometries) {
       geom.dispose();

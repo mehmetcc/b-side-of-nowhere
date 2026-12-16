@@ -49,6 +49,45 @@ function getGltfLoader(): GLTFLoader {
   return sharedLoader;
 }
 
+function sanitizeGlbMaterial(material: THREE.Material): void {
+  if ((material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+    const std = material as THREE.MeshStandardMaterial;
+    std.roughness = Number.isFinite(std.roughness)
+      ? Math.max(std.roughness, 0.08)
+      : 0.55;
+    std.metalness = Number.isFinite(std.metalness)
+      ? THREE.MathUtils.clamp(std.metalness, 0, 1)
+      : 0;
+  }
+  if ((material as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+    const phys = material as THREE.MeshPhysicalMaterial;
+    phys.clearcoatRoughness = Number.isFinite(phys.clearcoatRoughness)
+      ? Math.max(phys.clearcoatRoughness, 0.08)
+      : 0.14;
+    if (phys.transmission > 0) {
+      phys.transmission = 0;
+      phys.transparent = true;
+      phys.opacity = Math.min(Number.isFinite(phys.opacity) ? phys.opacity : 1, 0.36);
+      phys.depthWrite = false;
+      phys.needsUpdate = true;
+    }
+  }
+}
+
+function sanitizeGlbHierarchy(root: THREE.Object3D): void {
+  root.traverse((node) => {
+    if (!(node as THREE.Mesh).isMesh) return;
+    const mesh = node as THREE.Mesh;
+    if (Array.isArray(mesh.material)) {
+      for (const mat of mesh.material) {
+        if (mat) sanitizeGlbMaterial(mat);
+      }
+    } else if (mesh.material) {
+      sanitizeGlbMaterial(mesh.material);
+    }
+  });
+}
+
 /**
  * Loads and caches a raw GLB asset (scene + animations) by URL.
  * Returns `null` in Node/Vitest environments where `window` or `fetch` is unavailable.
@@ -65,10 +104,14 @@ export function loadRawGlb(url: string): Promise<LoadedGlbAsset | null> {
 
   const promise = getGltfLoader()
     .loadAsync(url)
-    .then((gltf) => ({
-      scene: gltf.scene ?? new THREE.Group(),
-      animations: gltf.animations ?? [],
-    }))
+    .then((gltf) => {
+      const scene = gltf.scene ?? new THREE.Group();
+      sanitizeGlbHierarchy(scene);
+      return {
+        scene,
+        animations: gltf.animations ?? [],
+      };
+    })
     .catch(() => null);
 
   rawGlbCache.set(url, promise);
@@ -135,6 +178,13 @@ export function cloneGlbNormalized(
       mesh.receiveShadow = receiveShadow;
       if ((node as THREE.SkinnedMesh).isSkinnedMesh) {
         mesh.frustumCulled = false;
+      }
+      if (Array.isArray(mesh.material)) {
+        for (const mat of mesh.material) {
+          if (mat) sanitizeGlbMaterial(mat);
+        }
+      } else if (mesh.material) {
+        sanitizeGlbMaterial(mesh.material);
       }
     }
   });

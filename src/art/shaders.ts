@@ -130,13 +130,13 @@ float painterlyHash(vec2 p) {
       .replace(
         '#include <fog_fragment>',
         `{
-  vec3 pViewDir = normalize(vViewPosition);
-  vec3 pNormal = normalize(normal);
-  float pFresnel = pow(1.0 - clamp(abs(dot(pNormal, pViewDir)), 0.0, 1.0), 2.3);
+  vec3 pViewDir = normalize(vViewPosition + vec3(0.0, 0.0, 1e-5));
+  vec3 pNormal = normalize(normal + vec3(0.0, 1e-5, 0.0));
+  float pFresnel = pow(max(1.0 - clamp(abs(dot(pNormal, pViewDir)), 0.0, 1.0), 0.0001), 2.3);
   gl_FragColor.rgb += uRimColor * pFresnel * uRimStrength;
 
   float pLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  float pShadowMask = pow(1.0 - clamp(pLuma, 0.0, 1.0), 2.2);
+  float pShadowMask = pow(max(1.0 - clamp(pLuma, 0.0, 1.0), 0.0001), 2.2);
   gl_FragColor.rgb += mix(vec3(0.018, 0.014, 0.022), uRimColor * 0.032, 0.45) * pShadowMask;
 
   float brushWave = sin(vPainterlyWorldPos.x * 9.0 + vPainterlyWorldPos.y * 5.0 + vPainterlyWorldPos.z * 7.0);
@@ -331,7 +331,7 @@ void main() {
   sky = mix(sky, uZenith, smoothstep(0.28, 0.88, y));
 
   // Sun / moon disc & atmospheric halo
-  float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+  float sunDot = max(dot(dir, normalize(uSunDir)), 0.0001);
   float sunDisc = smoothstep(1.0 - uSunSize * 0.035, 1.0 - uSunSize * 0.012, sunDot);
   float sunHalo = pow(sunDot, 10.0) * uSunGlow + pow(sunDot, 3.0) * (uSunGlow * 0.35);
   sky += uSunColor * (sunHalo + sunDisc * 1.15);
@@ -481,11 +481,11 @@ void main() {
   float rippleA = waterNoise(vWorldPos.xz * 1.9 + vec2(uTime * 0.45, -uTime * 0.32));
   float rippleB = waterNoise(vWorldPos.xz * 3.7 - vec2(uTime * 0.55, uTime * 0.4));
   vec3 rippleOffset = vec3((rippleA - 0.5) * 0.16, 0.0, (rippleB - 0.5) * 0.16);
-  vec3 N = normalize(vWaveNormal + rippleOffset);
-  vec3 V = normalize(cameraPosition - vWorldPos);
+  vec3 N = normalize(vWaveNormal + rippleOffset + vec3(0.0, 1e-5, 0.0));
+  vec3 V = normalize(cameraPosition - vWorldPos + vec3(0.0, 0.0, 1e-5));
 
   // Fresnel sky reflection tinting
-  float fresnel = clamp(0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 3.6), 0.0, 1.0);
+  float fresnel = clamp(0.04 + 0.96 * pow(max(1.0 - clamp(dot(N, V), 0.0, 1.0), 0.0001), 3.6), 0.0, 1.0);
   vec3 reflDir = reflect(-V, N);
   vec3 skyRefl = mix(
     uSkyHorizonColor,
@@ -500,7 +500,7 @@ void main() {
   // Layered moonlight specular shimmer
   vec3 L = normalize(vec3(-0.4, 0.45, -0.8));
   vec3 H = normalize(L + V);
-  float ndh = max(dot(N, H), 0.0);
+  float ndh = max(dot(N, H), 0.0001);
   float moonBroad = pow(ndh, 22.0);
   float moonCrisp = pow(ndh, 96.0);
   float sparkleMask = smoothstep(0.42, 0.88, rippleA * 0.55 + rippleB * 0.45);
@@ -512,9 +512,9 @@ void main() {
   vec2 sweepDir2D = vec2(sin(sweepAngle), cos(sweepAngle));
   vec3 LBeacon = normalize(vec3(sweepDir2D.x * 0.85, 0.24, sweepDir2D.y * 0.85));
   vec3 HBeacon = normalize(LBeacon + V);
-  float beaconNdh = max(dot(N, HBeacon), 0.0);
+  float beaconNdh = max(dot(N, HBeacon), 0.0001);
   float beaconAlign = pow(
-    max(dot(normalize(vWorldPos.xz + vec2(0.001, 0.001)), sweepDir2D), 0.0),
+    max(dot(normalize(vWorldPos.xz + vec2(0.001, 0.001)), sweepDir2D), 0.0001),
     5.0
   );
   float beaconSpec = (pow(beaconNdh, 18.0) * 0.28 + pow(beaconNdh, 72.0) * 0.85)
@@ -602,8 +602,9 @@ varying vec3 vNormalWorld;
 varying vec3 vWorldPos;
 
 void main() {
-  vec3 viewDir = normalize(cameraPosition - vWorldPos);
-  float edgeFade = pow(abs(dot(normalize(vNormalWorld), viewDir)), 1.65);
+  vec3 viewDir = normalize(cameraPosition - vWorldPos + vec3(0.0, 0.0, 1e-5));
+  vec3 normWorld = normalize(vNormalWorld + vec3(0.0, 1e-5, 0.0));
+  float edgeFade = pow(max(abs(dot(normWorld, viewDir)), 0.0001), 1.65);
 
   float topFade = smoothstep(1.0, 0.72, vUv.y);
   float bottomFade = smoothstep(0.0, 0.38, vUv.y);

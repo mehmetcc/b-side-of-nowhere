@@ -976,10 +976,11 @@ uniform float uRimStrength;`,
       .replace(
         '#include <dithering_fragment>',
         `{
-  vec3 cViewDir = normalize(vViewPosition);
-  vec3 cNormal = normalize(normal);
-  float cFresnel = pow(1.0 - clamp(abs(dot(cNormal, cViewDir)), 0.0, 1.0), 2.4);
-  gl_FragColor.rgb += uRimColor * cFresnel * uRimStrength;
+  vec3 cViewDir = normalize(vViewPosition + vec3(0.0, 0.0, 1e-5));
+  vec3 cNormal = normalize(normal + vec3(0.0, 1e-5, 0.0));
+  float cNdotV = clamp(abs(dot(cNormal, cViewDir)), 0.0, 1.0);
+  float cFresnel = pow(max(1.0 - cNdotV, 0.0001), 2.4);
+  gl_FragColor.rgb = min(max(gl_FragColor.rgb + uRimColor * cFresnel * uRimStrength, vec3(0.0)), vec3(8.0));
 }
 #include <dithering_fragment>`,
       );

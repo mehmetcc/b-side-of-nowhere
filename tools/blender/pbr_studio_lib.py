@@ -123,11 +123,13 @@ def make_pbr_material(
     links = mat.node_tree.links
     bsdf = get_bsdf(mat)
 
+    safe_roughness = max(0.08, float(roughness))
+    safe_coat_roughness = max(0.08, float(coat_roughness))
     set_bsdf_input(bsdf, "Base Color", base_color)
     set_bsdf_input(bsdf, "Metallic", float(metallic))
-    set_bsdf_input(bsdf, "Roughness", float(roughness))
+    set_bsdf_input(bsdf, "Roughness", safe_roughness)
     set_bsdf_input(bsdf, "Coat Weight", float(coat_weight))
-    set_bsdf_input(bsdf, "Coat Roughness", float(coat_roughness))
+    set_bsdf_input(bsdf, "Coat Roughness", safe_coat_roughness)
     set_bsdf_input(bsdf, "Subsurface Weight", float(subsurface))
     if subsurface > 0.0 and "Subsurface Scale" in bsdf.inputs:
         set_bsdf_input(bsdf, "Subsurface Scale", 0.015)

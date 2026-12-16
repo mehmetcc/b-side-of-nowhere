@@ -58,6 +58,40 @@ const MOOD_PRESETS: Record<SkyPreset, MoodGradePreset> = {
   },
 };
 
+const SanitizeHdrShader = {
+  name: 'SanitizeHdrShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+
+    float safeChannel(float x) {
+      // Zero NaN/Inf/negative values before UnrealBloomPass mipmap blurring.
+      return (x >= 0.0 && x <= 12.0) ? x : (x > 12.0 ? 12.0 : 0.0);
+    }
+
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 safeRgb = vec3(
+        safeChannel(texel.r),
+        safeChannel(texel.g),
+        safeChannel(texel.b)
+      );
+      float safeA = (texel.a >= 0.0 && texel.a <= 1.0) ? texel.a : 1.0;
+      gl_FragColor = vec4(safeRgb, safeA);
+    }
+  `,
+};
+
 const PainterlyGradeShader = {
   name: 'PainterlyGradeShader',
   uniforms: {
@@ -157,8 +191,8 @@ const PainterlyGradeShader = {
       color.g += max(uWarmth, 0.0) * 0.010 * warmthWeight;
       color.b -= uWarmth * 0.040 * warmthWeight;
 
-      float shadowMask = pow(1.0 - clamp(luma, 0.0, 1.0), 1.65);
-      float highlightMask = pow(clamp(luma, 0.0, 1.0), 1.35);
+      float shadowMask = pow(max(1.0 - clamp(luma, 0.0, 1.0), 0.0001), 1.65);
+      float highlightMask = pow(max(clamp(luma, 0.0, 1.0), 0.0001), 1.35);
       color += uShadowTint * shadowMask;
       color *= mix(vec3(1.0), uHighlightTint, highlightMask * 0.62);
 
@@ -193,6 +227,7 @@ export class PostProcessPipeline {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
   private readonly renderPass: RenderPass;
+  private readonly sanitizePass: ShaderPass;
   private readonly bloomPass: UnrealBloomPass;
   private readonly outputPass: OutputPass;
   private readonly gradePass: ShaderPass;
@@ -215,6 +250,7 @@ export class PostProcessPipeline {
 
     this.composer = new EffectComposer(renderer);
     this.renderPass = new RenderPass(scene, camera);
+    this.sanitizePass = new ShaderPass(SanitizeHdrShader);
 
     // Subtle bloom so neon signs, fairy lights, stage spots, god-rays, and lighthouse beams glow
     // cinematically without washing out text or faces.
@@ -230,6 +266,7 @@ export class PostProcessPipeline {
     this.gradePass.uniforms.uResolution.value.set(width, height);
 
     this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.sanitizePass);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.outputPass);
     this.composer.addPass(this.gradePass);
@@ -320,6 +357,7 @@ export class PostProcessPipeline {
     if (this.disposed) return;
     this.disposed = true;
     this.renderPass.dispose();
+    this.sanitizePass.dispose();
     this.bloomPass.dispose();
     this.outputPass.dispose();
     this.gradePass.dispose();

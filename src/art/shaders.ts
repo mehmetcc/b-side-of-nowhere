@@ -80,7 +80,7 @@ export function createPainterlyMaterial(
 
   const painterlyUniforms = {
     uRimColor: { value: new THREE.Color(opts.rimColor ?? 0xffbe88) },
-    uRimStrength: { value: opts.rimStrength ?? 0.26 },
+    uRimStrength: { value: (opts.rimStrength ?? 0.28) * 1.12 },
   };
 
   material.userData.painterlyUniforms = painterlyUniforms;
@@ -96,7 +96,7 @@ export function createPainterlyMaterial(
     }
   };
 
-  material.customProgramCacheKey = () => 'painterly_standard_v1';
+  material.customProgramCacheKey = () => 'painterly_standard_v2';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRimColor = painterlyUniforms.uRimColor;
     shader.uniforms.uRimStrength = painterlyUniforms.uRimStrength;
@@ -128,19 +128,23 @@ float painterlyHash(vec2 p) {
 }`,
       )
       .replace(
-        '#include <dithering_fragment>',
+        '#include <fog_fragment>',
         `{
   vec3 pViewDir = normalize(vViewPosition);
   vec3 pNormal = normalize(normal);
-  float pFresnel = pow(1.0 - clamp(abs(dot(pNormal, pViewDir)), 0.0, 1.0), 2.5);
+  float pFresnel = pow(1.0 - clamp(abs(dot(pNormal, pViewDir)), 0.0, 1.0), 2.3);
   gl_FragColor.rgb += uRimColor * pFresnel * uRimStrength;
+
+  float pLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float pShadowMask = pow(1.0 - clamp(pLuma, 0.0, 1.0), 2.2);
+  gl_FragColor.rgb += mix(vec3(0.018, 0.014, 0.022), uRimColor * 0.032, 0.45) * pShadowMask;
 
   float brushWave = sin(vPainterlyWorldPos.x * 9.0 + vPainterlyWorldPos.y * 5.0 + vPainterlyWorldPos.z * 7.0);
   float paperNoise = painterlyHash(floor(gl_FragCoord.xy * 0.5)) - 0.5;
   float tonalShift = (brushWave * 0.35 + paperNoise * 0.65) * 0.045;
   gl_FragColor.rgb = clamp(gl_FragColor.rgb * (1.0 + tonalShift), 0.0, 4.0);
 }
-#include <dithering_fragment>`,
+#include <fog_fragment>`,
       );
   };
 
@@ -261,6 +265,7 @@ export function createSkyDomeMesh(preset: SkyPreset): SkyDomeController {
     uniforms,
     side: THREE.BackSide,
     depthWrite: false,
+    fog: false,
     vertexShader: `
 varying vec3 vWorldDir;
 

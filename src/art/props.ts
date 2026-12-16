@@ -1,4 +1,67 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+
+const propGlbCache = new Map<string, Promise<THREE.Group | null>>();
+let propGltfLoader: GLTFLoader | null = null;
+
+function getPropGltfLoader(): GLTFLoader {
+  if (!propGltfLoader) {
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    propGltfLoader = new GLTFLoader();
+    propGltfLoader.setDRACOLoader(dracoLoader);
+  }
+  return propGltfLoader;
+}
+
+function loadRawPropGlb(url: string): Promise<THREE.Group | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const existing = propGlbCache.get(url);
+  if (existing) {
+    return existing;
+  }
+  const promise = getPropGltfLoader()
+    .loadAsync(url)
+    .then((gltf) => gltf.scene ?? null)
+    .catch(() => null);
+  propGlbCache.set(url, promise);
+  return promise;
+}
+
+function cloneTreeNormalized(
+  template: THREE.Group,
+  targetHeight: number,
+  rotationY: number,
+): THREE.Group {
+  const wrapper = new THREE.Group();
+  const instance = template.clone(true);
+  instance.rotation.y = rotationY;
+  wrapper.add(instance);
+  wrapper.updateMatrixWorld(true);
+
+  const bounds = new THREE.Box3().setFromObject(wrapper);
+  if (!bounds.isEmpty()) {
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    const scaleFactor = targetHeight / Math.max(size.y, 1e-5);
+    wrapper.scale.multiplyScalar(scaleFactor);
+    wrapper.updateMatrixWorld(true);
+
+    bounds.setFromObject(wrapper);
+    const center = new THREE.Vector3();
+    bounds.getCenter(center);
+    wrapper.position.x -= center.x;
+    wrapper.position.z -= center.z;
+    if (Number.isFinite(bounds.min.y)) {
+      wrapper.position.y -= bounds.min.y;
+    }
+  }
+
+  return wrapper;
+}
 
 function makeCanvasTexture(
   width: number,
@@ -1148,13 +1211,9 @@ export function createNeonSign(text: string, colorHex: string): THREE.Group {
   return group;
 }
 
-/**
- * Twisted painterly autumn tree with deterministic seeded branches & layered
- * warm amber/crimson/ochre foliage clusters. Grounded at y = 0.
- */
-export function createAutumnTree(seed = 1): THREE.Group {
+function buildAutumnTreeFallback(seed: number): THREE.Group {
   const group = new THREE.Group();
-  group.name = 'AutumnTree';
+  group.name = 'AutumnTreeFallback';
   const rand = mulberry32(seed);
 
   const barkMat = new THREE.MeshStandardMaterial({ color: 0x453126, roughness: 0.92, flatShading: true });
@@ -1238,6 +1297,55 @@ export function createAutumnTree(seed = 1): THREE.Group {
   group.add(crown);
 
   enableShadows(group);
+  return group;
+}
+
+/**
+ * Twisted painterly autumn tree with deterministic seeded branches & layered
+ * warm amber/crimson/ochre foliage clusters. Grounded at y = 0.
+ */
+export function createAutumnTree(seed = 1): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'AutumnTree';
+
+  const fallbackGroup = buildAutumnTreeFallback(seed);
+  group.add(fallbackGroup);
+
+  const rand = mulberry32(seed + 101);
+  const tintPalette = [0xc96b24, 0x9e3322, 0xd48f2a];
+  const mapleTint = tintPalette[Math.floor(rand() * tintPalette.length)];
+  const yawOffset = rand() * Math.PI * 2;
+  const modelUrl =
+    Math.abs(Math.floor(seed)) % 2 === 0
+      ? './models/tree_autumn_1.glb'
+      : './models/tree_autumn_2.glb';
+
+  void loadRawPropGlb(modelUrl).then((template) => {
+    if (!template) return;
+
+    const treeModel = cloneTreeNormalized(template, 7.4, yawOffset);
+    treeModel.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const tintMaterial = (mat: THREE.Material): THREE.Material => {
+        const cloned = mat.clone();
+        if (cloned instanceof THREE.MeshStandardMaterial) {
+          cloned.color.setHex(mapleTint);
+          cloned.roughness = Math.max(cloned.roughness, 0.84);
+          cloned.metalness = 0.02;
+          cloned.envMapIntensity = 0.9;
+        }
+        return cloned;
+      };
+      node.material = Array.isArray(node.material)
+        ? node.material.map(tintMaterial)
+        : tintMaterial(node.material);
+    });
+
+    enableShadows(treeModel);
+    fallbackGroup.visible = false;
+    group.add(treeModel);
+  });
+
   return group;
 }
 

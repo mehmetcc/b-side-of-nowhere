@@ -78,6 +78,24 @@ function enableGroupShadows(root: THREE.Object3D): void {
   });
 }
 
+const _rigFootBox = new THREE.Box3();
+const _rigLegBox = new THREE.Box3();
+
+function alignRigFeetToY(rig: CharacterRig, targetY = 0): void {
+  rig.root.updateMatrixWorld(true);
+  _rigFootBox.makeEmpty();
+  _rigLegBox.setFromObject(rig.leftLeg);
+  if (!_rigLegBox.isEmpty()) _rigFootBox.union(_rigLegBox);
+  _rigLegBox.setFromObject(rig.rightLeg);
+  if (!_rigLegBox.isEmpty()) _rigFootBox.union(_rigLegBox);
+  if (_rigFootBox.isEmpty()) {
+    _rigFootBox.setFromObject(rig.root);
+  }
+  if (!_rigFootBox.isEmpty() && Number.isFinite(_rigFootBox.min.y)) {
+    rig.root.position.y += targetY - _rigFootBox.min.y;
+  }
+}
+
 function createSchematicTexture(
   localTextures: THREE.Texture[],
 ): THREE.CanvasTexture | null {
@@ -349,23 +367,41 @@ export function buildAct4Scene(): SceneBuilderResult {
   studioWarmFill.position.set(-3.4, 3.1, 0.2);
   group.add(studioWarmFill);
 
-  // Cool dawn window bounce light
+  // Cool dawn window bounce light & subtle rim behind Sloane's station
   const windowDawnFill = new THREE.PointLight(0x7c8eb8, 0.95, 10, 1.6);
   windowDawnFill.position.set(-6.8, 2.1, -2.6);
   group.add(windowDawnFill);
 
-  // Darkroom crimson safelights + subtle slate fill so details stay readable
+  const sloaneDawnRim = new THREE.PointLight(0x88a4dc, 1.2, 5.2, 1.6);
+  sloaneDawnRim.position.set(-7.35, 1.95, -0.85);
+  group.add(sloaneDawnRim);
+
+  // Darkroom crimson safelights + subtle slate fill + cinematic crimson rim light on Julian
   const darkroomRedLightA = new THREE.PointLight(0xff1e34, 2.3, 11, 1.5);
   darkroomRedLightA.position.set(3.8, 2.7, -2.5);
   group.add(darkroomRedLightA);
 
-  const darkroomRedLightB = new THREE.PointLight(0xe61a2e, 2.1, 11, 1.5);
-  darkroomRedLightB.position.set(7.0, 2.7, 0.6);
+  const darkroomRedLightB = new THREE.PointLight(0xe61a2e, 2.45, 11, 1.5);
+  darkroomRedLightB.position.set(7.0, 2.55, 0.75);
   group.add(darkroomRedLightB);
 
-  const darkroomSlateFill = new THREE.PointLight(0x526488, 0.8, 12, 1.6);
+  const darkroomSlateFill = new THREE.PointLight(0x526488, 0.85, 12, 1.6);
   darkroomSlateFill.position.set(5.4, 2.9, 1.6);
   group.add(darkroomSlateFill);
+
+  const crimsonRimTarget = new THREE.Object3D();
+  crimsonRimTarget.position.set(6.3, 1.45, 0.4);
+  group.add(crimsonRimTarget);
+
+  const crimsonRimSpot = new THREE.SpotLight(0xff1e3a, 4.6, 7.5, Math.PI * 0.28, 0.65, 1.35);
+  crimsonRimSpot.position.set(7.65, 2.35, -0.65);
+  crimsonRimSpot.target = crimsonRimTarget;
+  group.add(crimsonRimSpot);
+
+  const julianKeySpot = new THREE.SpotLight(0xc2cde0, 1.75, 6.8, Math.PI * 0.3, 0.78, 1.5);
+  julianKeySpot.position.set(4.45, 2.25, 1.15);
+  julianKeySpot.target = crimsonRimTarget;
+  group.add(julianKeySpot);
 
   // ---------------------------------------------------------------------------
   // 2. Architectural Shells: Broadcast Studio (X: -8..1) & Darkroom (X: 1..11)
@@ -783,14 +819,30 @@ export function buildAct4Scene(): SceneBuilderResult {
     sloaneDeskGroup.add(binder);
   }
 
-  // Green-shaded studio desk lamp on Sloane's desk
-  const sloaneLampLight = new THREE.PointLight(0xffd288, 1.15, 3.6, 1.8);
+  // Green-shaded studio desk lamp on Sloane's desk (tuned for warm dialogue close-ups)
+  const sloaneLampLight = new THREE.PointLight(0xffcf82, 2.15, 5.5, 1.45);
   sloaneLampLight.position.set(-0.12, 1.12, 0.65);
   sloaneDeskGroup.add(sloaneLampLight);
 
+  const sloaneDeskSpotTarget = new THREE.Object3D();
+  sloaneDeskSpotTarget.position.set(-0.62, 1.15, 0.05);
+  sloaneDeskGroup.add(sloaneDeskSpotTarget);
+
+  const sloaneDeskSpot = new THREE.SpotLight(0xffca7a, 3.2, 5.8, Math.PI * 0.32, 0.72, 1.4);
+  sloaneDeskSpot.position.set(-0.12, 1.14, 0.65);
+  sloaneDeskSpot.target = sloaneDeskSpotTarget;
+  sloaneDeskGroup.add(sloaneDeskSpot);
+
+  const lampBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.026, 10, 8),
+    createEmissiveGlowMaterial(0xffd78e, 1.75),
+  );
+  lampBulb.position.set(-0.12, 1.11, 0.65);
+  sloaneDeskGroup.add(lampBulb);
+
   const lampShade = new THREE.Mesh(
     new THREE.CylinderGeometry(0.05, 0.09, 0.09, 12),
-    createPainterlyMaterial({ color: 0x2c6648, emissive: 0x1a422c, emissiveIntensity: 0.45 }),
+    createPainterlyMaterial({ color: 0x2c6648, emissive: 0x2c6e46, emissiveIntensity: 0.75 }),
   );
   lampShade.position.set(-0.12, 1.15, 0.65);
   sloaneDeskGroup.add(lampShade);
@@ -799,21 +851,21 @@ export function buildAct4Scene(): SceneBuilderResult {
   lampStem.position.set(-0.12, 0.96, 0.65);
   sloaneDeskGroup.add(lampStem);
 
-  // Studio task stool for Sloane
+  // Studio task stool for Sloane (height matched so seated boots rest flush at y = 0)
   const sloaneChair = new THREE.Group();
   sloaneChair.position.set(-6.22, 0, 0.2);
   group.add(sloaneChair);
   const chairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.04, 14), steelMat);
   chairBase.position.y = 0.02;
   sloaneChair.add(chairBase);
-  const chairPost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 10), steelMat);
-  chairPost.position.y = 0.23;
+  const chairPost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.48, 10), steelMat);
+  chairPost.position.y = 0.26;
   sloaneChair.add(chairPost);
   const chairSeat = new THREE.Mesh(
     new THREE.CylinderGeometry(0.21, 0.2, 0.06, 16),
     createPainterlyMaterial({ color: 0x262228, roughness: 0.78 }),
   );
-  chairSeat.position.y = 0.45;
+  chairSeat.position.y = 0.51;
   sloaneChair.add(chairSeat);
 
   enableGroupShadows(sloaneDeskGroup);
@@ -824,6 +876,7 @@ export function buildAct4Scene(): SceneBuilderResult {
   sloaneRig.root.position.set(-6.22, 0, 0.2);
   sloaneRig.root.rotation.y = Math.PI * 0.5;
   sloaneRig.setPose('sit');
+  alignRigFeetToY(sloaneRig, 0);
   group.add(sloaneRig.root);
   npcRigs.sloane = sloaneRig;
 
@@ -1138,6 +1191,7 @@ export function buildAct4Scene(): SceneBuilderResult {
   julianRig.root.position.set(6.3, 0, 0.4);
   julianRig.root.rotation.y = -Math.PI * 0.55;
   julianRig.setPose('idle');
+  alignRigFeetToY(julianRig, 0);
   group.add(julianRig.root);
   npcRigs.julian = julianRig;
 
@@ -1559,10 +1613,13 @@ export function buildAct4Scene(): SceneBuilderResult {
         : (isOnAirLive ? 0.13 : 0.08) + beatEnergy * (isOnAirLive ? 0.11 : 0.05);
     }
 
-    // Darkroom safelight & vault tension pulse
+    // Darkroom safelight & vault tension pulse + warm studio desk lamp filament breath
     const tensionPulse = Math.sin(elapsed * (isOnAirLive ? 3.8 : 1.7)) * 0.14;
     darkroomRedLightA.intensity = (isVaultOpen ? 2.15 : 2.35) + tensionPulse;
-    darkroomRedLightB.intensity = (isVaultOpen ? 1.95 : 2.2) - tensionPulse * 0.8;
+    darkroomRedLightB.intensity = (isVaultOpen ? 2.25 : 2.5) - tensionPulse * 0.8;
+    crimsonRimSpot.intensity = (isVaultOpen ? 4.35 : 4.75) + tensionPulse * 1.4;
+    sloaneLampLight.intensity = 2.15 + Math.sin(elapsed * 2.3) * 0.08;
+    sloaneDeskSpot.intensity = 3.2 + Math.sin(elapsed * 2.3) * 0.1;
     doorBleedLight.intensity = 1.2 + Math.sin(elapsed * 2.4 + 0.7) * 0.12;
     industrialBulbMat.emissiveIntensity = 1.75 + Math.sin(elapsed * 2.1) * 0.2;
 
@@ -1608,6 +1665,7 @@ export function buildAct4Scene(): SceneBuilderResult {
       -1.8 + Math.cos(elapsed * 0.35) * 0.6,
     );
     updateCharacterRigAnimation(sloaneRig, safeDt, elapsed, 0, 0.4);
+    alignRigFeetToY(sloaneRig, 0);
 
     julianRig.lookTarget = new THREE.Vector3(
       1.2,
@@ -1615,6 +1673,7 @@ export function buildAct4Scene(): SceneBuilderResult {
       0.2 + Math.sin(elapsed * 0.38) * 1.4,
     );
     updateCharacterRigAnimation(julianRig, safeDt, elapsed, 0, 2.1);
+    alignRigFeetToY(julianRig, 0);
   };
 
   const momentOfCalmCamera = (t: number): { position: Vec3; lookAt: Vec3 } => {

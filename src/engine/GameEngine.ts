@@ -40,6 +40,14 @@ const FOOTSTEP_STRIDE_METERS = 1.25;
 const BASE_CAMERA_FOV = 48;
 const CURIOUS_GLANCE_RANGE = 4.2;
 
+const SKY_FOG_PRESETS: Record<SkyPreset, { color: number; density: number }> = {
+  golden_hour: { color: 0xd89b6e, density: 0.015 },
+  neon_club: { color: 0x160f20, density: 0.024 },
+  indigo_rain: { color: 0x182536, density: 0.022 },
+  red_darkroom: { color: 0x210b12, density: 0.028 },
+  storm_twilight: { color: 0x1a1729, density: 0.02 },
+};
+
 interface FootstepRipple {
   mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   age: number;
@@ -263,7 +271,7 @@ export class GameEngine {
       const roomEnv = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.42;
+      this.scene.environmentIntensity = 0.45;
       roomEnv.dispose();
       pmrem.dispose();
     } catch {
@@ -325,8 +333,15 @@ export class GameEngine {
 
     this.scene.add(sceneResult.group);
 
+    const fogPreset = SKY_FOG_PRESETS[sceneResult.skyPreset] ?? SKY_FOG_PRESETS.golden_hour;
+    this.scene.fog = new THREE.FogExp2(fogPreset.color, fogPreset.density);
+
     this.skyDome = createSkyDomeMesh(sceneResult.skyPreset);
     this.skyDome.mesh.name = 'SkyDome';
+    const skyMaterial = this.skyDome.mesh.material;
+    if (skyMaterial && !Array.isArray(skyMaterial) && 'fog' in skyMaterial) {
+      (skyMaterial as THREE.ShaderMaterial).fog = false;
+    }
     this.scene.add(this.skyDome.mesh);
 
     this.particleSystem.setPreset(getParticlePresetForSky(sceneResult.skyPreset));
@@ -1119,6 +1134,8 @@ export class GameEngine {
       this.skyDome.dispose();
       this.skyDome = null;
     }
+
+    this.scene.fog = null;
 
     this.particleSystem.clearPresetLayers();
     this.clearFootstepRipples();

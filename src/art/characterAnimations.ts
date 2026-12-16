@@ -39,6 +39,217 @@ interface BlinkState {
 
 const blinkStates = new WeakMap<CharacterRig, BlinkState>();
 const _localLookTarget = new THREE.Vector3();
+const _headLocalPos = new THREE.Vector3();
+const _handLocalPos = new THREE.Vector3();
+const _qRootWorld = new THREE.Quaternion();
+const _qParentWorld = new THREE.Quaternion();
+const _qParentInRoot = new THREE.Quaternion();
+const _qParentInRootInv = new THREE.Quaternion();
+const _qRootDelta = new THREE.Quaternion();
+const _qLocalDelta = new THREE.Quaternion();
+const _eulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+
+interface RealRigActions {
+  idle?: THREE.AnimationAction | null;
+  walk?: THREE.AnimationAction | null;
+}
+
+function applyRootSpaceRotationDelta(
+  bone: THREE.Object3D,
+  root: THREE.Object3D,
+  pitch: number,
+  yaw: number,
+  roll = 0,
+): void {
+  if (
+    Math.abs(pitch) < 1e-5 &&
+    Math.abs(yaw) < 1e-5 &&
+    Math.abs(roll) < 1e-5
+  ) {
+    return;
+  }
+  const parent = bone.parent;
+  if (!parent) return;
+
+  root.getWorldQuaternion(_qRootWorld);
+  parent.getWorldQuaternion(_qParentWorld);
+  _qParentInRoot.copy(_qRootWorld).invert().multiply(_qParentWorld);
+  _qParentInRootInv.copy(_qParentInRoot).invert();
+
+  _eulerTmp.set(pitch, yaw, roll, 'YXZ');
+  _qRootDelta.setFromEuler(_eulerTmp);
+
+  _qLocalDelta.copy(_qParentInRootInv).multiply(_qRootDelta).multiply(_qParentInRoot);
+  bone.quaternion.premultiply(_qLocalDelta);
+}
+
+function updateRealCharacterAnimation(
+  rig: CharacterRig,
+  safeDt: number,
+  elapsed: number,
+  moveSpeed: number | undefined,
+  seedOffset: number,
+): void {
+  const userData = rig.root.userData;
+  const mixer = userData.mixer as THREE.AnimationMixer;
+  const modelKind = userData.modelKind as 'mixamo' | 'cesium' | undefined;
+  const actions = (userData.actions ?? {}) as RealRigActions;
+  const isWalking = rig.pose === 'walk' && (moveSpeed === undefined || moveSpeed > 0.05);
+
+  if (modelKind === 'cesium') {
+    const walkAction = actions.walk;
+    if (walkAction) {
+      walkAction.enabled = true;
+      walkAction.setEffectiveWeight(1);
+      if (isWalking) {
+        walkAction.paused = false;
+        walkAction.setEffectiveTimeScale(
+          THREE.MathUtils.clamp((moveSpeed ?? 1.8) / 1.8, 0.7, 1.55),
+        );
+      } else {
+        walkAction.paused = true;
+        const duration = walkAction.getClip().duration;
+        const standFrame = Math.min(0.28, duration * 0.5);
+        if (duration > 1e-4) {
+          const wrapped = ((walkAction.time % duration) + duration) % duration;
+          const target = wrapped > standFrame + duration * 0.5 ? standFrame + duration : standFrame;
+          const damped = damp(wrapped, target, 7.5, safeDt);
+          walkAction.time = damped >= duration ? damped - duration : damped;
+        } else {
+          walkAction.time = 0;
+        }
+      }
+    }
+  } else {
+    const idleAction = actions.idle;
+    const walkAction = actions.walk;
+    const prevBlend = typeof userData.walkBlend === 'number' ? userData.walkBlend : 0;
+    const nextBlend = damp(prevBlend, isWalking ? 1 : 0, 8.5, safeDt);
+    userData.walkBlend = nextBlend;
+
+    if (idleAction && walkAction) {
+      idleAction.enabled = true;
+      walkAction.enabled = true;
+      idleAction.setEffectiveWeight(1 - nextBlend);
+      walkAction.setEffectiveWeight(nextBlend);
+      walkAction.setEffectiveTimeScale(
+        THREE.MathUtils.clamp((moveSpeed ?? 1.8) / 1.8, 0.65, 1.6),
+      );
+    } else if (idleAction) {
+      idleAction.enabled = true;
+      idleAction.setEffectiveWeight(1);
+    } else if (walkAction) {
+      walkAction.enabled = true;
+      walkAction.setEffectiveWeight(1);
+    }
+  }
+
+  mixer.update(safeDt);
+  rig.root.updateMatrixWorld(true);
+
+  const t = elapsed + seedOffset;
+  const isJulian = rig.characterId === 'julian';
+  const isEthereal = rig.characterId === 'mara' || rig.characterId === 'elena';
+  const breathFreq = isEthereal ? 1.45 : isJulian ? 1.35 : 1.75;
+  const breathWave = Math.sin(t * breathFreq);
+  const postureRigidity = isJulian ? 0.42 : 1.0;
+
+  const spineBone = userData.spineBone as THREE.Object3D | null | undefined;
+  if (spineBone) {
+    let spinePitch = breathWave * 0.018 * postureRigidity;
+    let spineYaw = Math.sin(t * 0.68) * 0.024 * postureRigidity;
+    let spineRoll = Math.cos(t * 0.52) * 0.014 * postureRigidity;
+
+    if (rig.pose === 'emotional_slump') {
+      spinePitch += 0.22;
+      spineRoll += 0.03;
+    } else if (rig.pose === 'talk') {
+      spinePitch += 0.035 + Math.sin(t * 2.4) * 0.018 * postureRigidity;
+      spineYaw += Math.sin(t * 1.25) * 0.055 * postureRigidity;
+    } else if (rig.pose === 'guitar_play') {
+      spinePitch += 0.06 + Math.sin(t * 3.8) * 0.025;
+      spineYaw += Math.sin(t * 1.9) * 0.04;
+    } else if (rig.pose === 'rewind_hold') {
+      spinePitch += 0.08;
+    }
+
+    applyRootSpaceRotationDelta(spineBone, rig.root, spinePitch, spineYaw, spineRoll);
+    spineBone.updateMatrixWorld(true);
+  }
+
+  const headBone = userData.headBone as THREE.Object3D | null | undefined;
+  if (headBone) {
+    let idleHeadPitch = breathWave * 0.02 * postureRigidity;
+    let idleHeadYaw = Math.sin(t * 0.43) * 0.04 * postureRigidity;
+    let idleHeadRoll = Math.cos(t * 0.51) * 0.02 * postureRigidity;
+
+    if (rig.pose === 'emotional_slump') {
+      idleHeadPitch += 0.22;
+      idleHeadRoll += 0.04;
+    } else if (rig.pose === 'talk') {
+      idleHeadPitch += Math.sin(t * 2.8) * 0.04 * postureRigidity;
+      idleHeadYaw += Math.sin(t * 1.35) * 0.065 * postureRigidity;
+    } else if (rig.pose === 'guitar_play') {
+      idleHeadPitch += 0.08 + Math.sin(t * 5.25) * 0.04;
+    } else if (rig.pose === 'rewind_hold') {
+      idleHeadPitch += 0.16;
+    }
+
+    let desiredPitch = idleHeadPitch;
+    let desiredYaw = idleHeadYaw;
+
+    if (rig.lookTarget !== null) {
+      headBone.getWorldPosition(_headLocalPos);
+      rig.root.worldToLocal(_headLocalPos);
+      _localLookTarget.copy(rig.lookTarget);
+      rig.root.worldToLocal(_localLookTarget);
+
+      const dx = _localLookTarget.x - _headLocalPos.x;
+      const dy = _localLookTarget.y - _headLocalPos.y;
+      const dz = _localLookTarget.z - _headLocalPos.z;
+      const horiz = Math.hypot(dx, dz);
+
+      if (horiz > 0.05 && dz / horiz > -0.25) {
+        const lookYaw = THREE.MathUtils.clamp(Math.atan2(dx, dz), -0.72, 0.72);
+        const lookPitch = THREE.MathUtils.clamp(-Math.atan2(dy, horiz), -0.36, 0.34);
+        desiredYaw = lookYaw + idleHeadYaw * 0.25;
+        desiredPitch = lookPitch + idleHeadPitch * 0.25;
+      }
+    }
+
+    const curYaw = typeof userData.headLookYaw === 'number' ? userData.headLookYaw : 0;
+    const curPitch = typeof userData.headLookPitch === 'number' ? userData.headLookPitch : 0;
+    const curRoll = typeof userData.headLookRoll === 'number' ? userData.headLookRoll : 0;
+
+    const nextYaw = damp(curYaw, desiredYaw, 7.5, safeDt);
+    const nextPitch = damp(curPitch, desiredPitch, 7.5, safeDt);
+    const nextRoll = damp(curRoll, idleHeadRoll, 7.5, safeDt);
+
+    userData.headLookYaw = nextYaw;
+    userData.headLookPitch = nextPitch;
+    userData.headLookRoll = nextRoll;
+
+    applyRootSpaceRotationDelta(headBone, rig.root, nextPitch, nextYaw, nextRoll);
+  }
+
+  const rightHandBone = userData.rightHandBone as THREE.Object3D | null | undefined;
+  if (rightHandBone && rig.propAnchor.parent === rig.root) {
+    rightHandBone.getWorldPosition(_handLocalPos);
+    rig.root.worldToLocal(_handLocalPos);
+    rig.propAnchor.position.copy(_handLocalPos);
+  }
+
+  if (isEthereal && Array.isArray(userData.realMaterials)) {
+    const shimmer = 0.9 + Math.sin(t * 2.1) * 0.16;
+    for (const mat of userData.realMaterials as THREE.Material[]) {
+      const uniforms = mat.userData.rimUniforms as { uRimStrength?: { value: number } } | undefined;
+      const baseStrength = mat.userData.baseRimStrength as number | undefined;
+      if (uniforms?.uRimStrength && typeof baseStrength === 'number') {
+        uniforms.uRimStrength.value = baseStrength * shimmer;
+      }
+    }
+  }
+}
 
 function hashUnit(seed: number): number {
   const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
@@ -155,6 +366,11 @@ export function updateCharacterRigAnimation(
 ): void {
   const safeDt = Math.min(Math.max(dt, 0), 0.1);
   if (safeDt <= 0) return;
+
+  if (rig.root.userData.mixer) {
+    updateRealCharacterAnimation(rig, safeDt, elapsed, moveSpeed, seedOffset);
+    return;
+  }
 
   const t = elapsed + seedOffset;
   const baseHipsY = typeof rig.hips.userData.baseY === 'number' ? rig.hips.userData.baseY : 0.9;

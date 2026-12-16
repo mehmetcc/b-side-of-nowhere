@@ -1,4 +1,132 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+
+const rawGlbCache = new Map<string, Promise<THREE.Group | null>>();
+let sharedGltfLoader: GLTFLoader | null = null;
+
+function getVehicleGltfLoader(): GLTFLoader {
+  if (!sharedGltfLoader) {
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    sharedGltfLoader = new GLTFLoader();
+    sharedGltfLoader.setDRACOLoader(dracoLoader);
+  }
+  return sharedGltfLoader;
+}
+
+function loadRawGlb(url: string): Promise<THREE.Group | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const existing = rawGlbCache.get(url);
+  if (existing) {
+    return existing;
+  }
+  const promise = getVehicleGltfLoader()
+    .loadAsync(url)
+    .then((gltf) => gltf.scene ?? null)
+    .catch(() => null);
+  rawGlbCache.set(url, promise);
+  return promise;
+}
+
+function cloneGlbNormalized(
+  template: THREE.Group,
+  opts: { targetLength: number; rotationY: number },
+): { model: THREE.Group; bounds: THREE.Box3 } {
+  const wrapper = new THREE.Group();
+  const instance = template.clone(true);
+  instance.rotation.y = opts.rotationY;
+  wrapper.add(instance);
+  wrapper.updateMatrixWorld(true);
+
+  const bounds = new THREE.Box3().setFromObject(wrapper);
+  if (!bounds.isEmpty()) {
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    const lengthAxis = Math.max(size.z, 1e-5);
+    const scaleFactor = opts.targetLength / lengthAxis;
+    wrapper.scale.multiplyScalar(scaleFactor);
+    wrapper.updateMatrixWorld(true);
+
+    bounds.setFromObject(wrapper);
+    const center = new THREE.Vector3();
+    bounds.getCenter(center);
+    wrapper.position.x -= center.x;
+    wrapper.position.z -= center.z;
+    if (Number.isFinite(bounds.min.y)) {
+      wrapper.position.y -= bounds.min.y;
+    }
+    wrapper.updateMatrixWorld(true);
+    bounds.setFromObject(wrapper);
+  }
+
+  return { model: wrapper, bounds };
+}
+
+function makeContactShadowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 256, 256);
+  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 124);
+  grad.addColorStop(0, 'rgba(6, 7, 10, 0.72)');
+  grad.addColorStop(0.55, 'rgba(6, 7, 10, 0.42)');
+  grad.addColorStop(0.85, 'rgba(6, 7, 10, 0.12)');
+  grad.addColorStop(1, 'rgba(6, 7, 10, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeHeadlightGlowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255, 245, 210, 1)');
+  grad.addColorStop(0.35, 'rgba(255, 216, 138, 0.55)');
+  grad.addColorStop(0.75, 'rgba(255, 194, 102, 0.14)');
+  grad.addColorStop(1, 'rgba(255, 194, 102, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGroundedContactShadow(width: number, length: number): THREE.Mesh | null {
+  const tex = makeContactShadowTexture();
+  if (!tex) return null;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, length),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    }),
+  );
+  plane.name = 'VehicleContactShadow';
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.y = 0.012;
+  return plane;
+}
 
 function makePlateTexture(text: string, bgHex: string, fgHex: string, subText?: string): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -179,13 +307,9 @@ function enableShadows(root: THREE.Object3D): void {
   });
 }
 
-/**
- * Peyton's iconic 1963 red Mercury Comet convertible.
- * Faces +Z, rests cleanly on y = 0.
- */
-export function createMercuryComet(): THREE.Group {
+function buildMercuryCometFallback(): THREE.Group {
   const group = new THREE.Group();
-  group.name = 'MercuryComet1963';
+  group.name = 'MercuryCometFallback';
 
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: 0xb92322,
@@ -565,15 +689,135 @@ export function createMercuryComet(): THREE.Group {
 }
 
 /**
- * Mara's faded teal coastal VW/panel van with roof rack, weathered bumper,
- * side windows, headlights, and wheels.
+ * Peyton's iconic 1963 red Mercury Comet convertible.
+ * Faces +Z, rests cleanly on y = 0.
  */
-export function createVintageVan(): {
-  group: THREE.Group;
-  setHeadlightsFlicker: (intensity: number) => void;
-} {
+export function createMercuryComet(): THREE.Group {
   const group = new THREE.Group();
-  group.name = 'MaraVintageVan';
+  group.name = 'MercuryComet1963';
+
+  const fallbackGroup = buildMercuryCometFallback();
+  group.add(fallbackGroup);
+
+  const contactShadow = createGroundedContactShadow(2.25, 4.65);
+  if (contactShadow) {
+    group.add(contactShadow);
+  }
+
+  // Warm headlight spot + soft additive halos (repositioned cleanly to GLB nose on load)
+  const headlightGroup = new THREE.Group();
+  headlightGroup.name = 'MercuryCometHeadlights';
+  group.add(headlightGroup);
+
+  const headBeam = new THREE.SpotLight(0xffd896, 1.25, 10, Math.PI * 0.26, 0.65, 1.5);
+  headBeam.position.set(0, 0.64, 2.12);
+  const headTarget = new THREE.Object3D();
+  headTarget.position.set(0, 0.2, 7.5);
+  headlightGroup.add(headTarget);
+  headBeam.target = headTarget;
+  headlightGroup.add(headBeam);
+
+  const glowTex = makeHeadlightGlowTexture();
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xffe2a8,
+    map: glowTex,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0xfff5d8,
+    emissive: 0xffd07a,
+    emissiveIntensity: 1.35,
+    roughness: 0.18,
+  });
+
+  const headlightNodes: Array<{ side: number; lens: THREE.Mesh; halo: THREE.Mesh }> = [];
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.062, 16), lensMat);
+    lens.position.set(side * 0.62, 0.64, 2.14);
+    headlightGroup.add(lens);
+
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), haloMat);
+    halo.position.set(side * 0.62, 0.64, 2.16);
+    headlightGroup.add(halo);
+    headlightNodes.push({ side, lens, halo });
+  }
+
+  void loadRawGlb('./models/car_classic.glb').then((template) => {
+    if (!template) return;
+
+    const { model, bounds } = cloneGlbNormalized(template, {
+      targetLength: 4.35,
+      rotationY: Math.PI,
+    });
+
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const remapMaterial = (mat: THREE.Material): THREE.Material => {
+        if (mat.name === 'blue') {
+          const std = mat as THREE.MeshStandardMaterial;
+          return new THREE.MeshPhysicalMaterial({
+            name: std.name,
+            color: new THREE.Color('#9e1e22'),
+            normalMap: std.normalMap,
+            normalScale: std.normalScale ? std.normalScale.clone() : new THREE.Vector2(1, 1),
+            roughnessMap: std.roughnessMap,
+            metalnessMap: std.metalnessMap,
+            aoMap: std.aoMap,
+            aoMapIntensity: std.aoMapIntensity,
+            roughness: 0.24,
+            metalness: 0.45,
+            clearcoat: 0.68,
+            clearcoatRoughness: 0.16,
+            envMapIntensity: 1.25,
+            side: std.side,
+          });
+        }
+        const cloned = mat.clone();
+        if (cloned.name === 'engine.001' && cloned instanceof THREE.MeshStandardMaterial) {
+          cloned.color.setHex(0xe8eef4);
+          cloned.metalness = 0.9;
+          cloned.roughness = 0.18;
+          cloned.envMapIntensity = 1.35;
+        } else if (cloned instanceof THREE.MeshStandardMaterial) {
+          cloned.envMapIntensity = 1.15;
+        }
+        return cloned;
+      };
+
+      node.material = Array.isArray(node.material)
+        ? node.material.map(remapMaterial)
+        : remapMaterial(node.material);
+    });
+
+    enableShadows(model);
+
+    if (!bounds.isEmpty()) {
+      const size = new THREE.Vector3();
+      bounds.getSize(size);
+      const frontZ = bounds.max.z - 0.16;
+      const headY = bounds.min.y + size.y * 0.44;
+      const headX = size.x * 0.34;
+      headBeam.position.set(0, headY, frontZ);
+      for (const entry of headlightNodes) {
+        entry.lens.position.set(entry.side * headX, headY, frontZ);
+        entry.halo.position.set(entry.side * headX, headY, frontZ + 0.03);
+      }
+    }
+
+    fallbackGroup.visible = false;
+    group.add(model);
+  });
+
+  return group;
+}
+
+function buildVintageVanFallback(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'VintageVanFallback';
 
   const tealPaintMat = new THREE.MeshStandardMaterial({
     color: 0x4c7e7a,
@@ -611,20 +855,6 @@ export function createVintageVan(): {
     opacity: 0.44,
     roughness: 0.16,
     metalness: 0.16,
-  });
-  const headlightLensMat = new THREE.MeshStandardMaterial({
-    color: 0xfff0c4,
-    emissive: 0xffd078,
-    emissiveIntensity: 1.2,
-    roughness: 0.2,
-  });
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0xffe09a,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
   });
 
   // Undercarriage pan
@@ -822,28 +1052,10 @@ export function createVintageVan(): {
   tarpRoll.position.set(-0.26, rackY + 0.15, -0.45);
   rackGroup.add(tarpRoll);
 
-  // Round headlights + flicker handles
-  const beamLight = new THREE.SpotLight(0xffe1a0, 2.8, 16, Math.PI * 0.24, 0.55, 1.4);
-  beamLight.position.set(0, 0.72, 2.24);
-  const beamTarget = new THREE.Object3D();
-  beamTarget.position.set(0, 0.25, 8.5);
-  group.add(beamTarget);
-  beamLight.target = beamTarget;
-  group.add(beamLight);
-
   for (const side of [-1, 1]) {
     const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.018, 10, 20), weatheredBumperMat);
     bezel.position.set(side * 0.56, 0.68, 2.17);
     group.add(bezel);
-
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.03, 20), headlightLensMat);
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(side * 0.56, 0.68, 2.16);
-    group.add(lens);
-
-    const halo = new THREE.Mesh(new THREE.CircleGeometry(0.24, 18), haloMat);
-    halo.position.set(side * 0.56, 0.68, 2.19);
-    group.add(halo);
   }
 
   // 4 Wheels touching y = 0
@@ -862,12 +1074,128 @@ export function createVintageVan(): {
   }
 
   enableShadows(group);
+  return group;
+}
+
+/**
+ * Mara's faded teal coastal car at Pinehaven Pier.
+ * Faces +Z, rests cleanly on y = 0, with flickering headlights onto the wet asphalt.
+ */
+export function createVintageVan(): {
+  group: THREE.Group;
+  setHeadlightsFlicker: (intensity: number) => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'MaraVintageVan';
+
+  const fallbackGroup = buildVintageVanFallback();
+  group.add(fallbackGroup);
+
+  const contactShadow = createGroundedContactShadow(2.3, 4.55);
+  if (contactShadow) {
+    group.add(contactShadow);
+  }
+
+  const headlightLensMat = new THREE.MeshStandardMaterial({
+    color: 0xfff0c4,
+    emissive: 0xffd078,
+    emissiveIntensity: 1.2,
+    roughness: 0.2,
+  });
+  const glowTex = makeHeadlightGlowTexture();
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xffe09a,
+    map: glowTex,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+
+  // Twin forward SpotLights + glowing lenses so flicker washes across the wet pier asphalt
+  const spotLights: THREE.SpotLight[] = [];
+  const headlightNodes: Array<{ side: number; lens: THREE.Mesh; halo: THREE.Mesh }> = [];
+
+  for (const side of [-1, 1]) {
+    const spot = new THREE.SpotLight(0xffe1a0, 2.2, 16, Math.PI * 0.24, 0.58, 1.35);
+    spot.position.set(side * 0.56, 0.64, 2.16);
+    const target = new THREE.Object3D();
+    target.position.set(side * 0.45, 0.16, 9.2);
+    group.add(target);
+    spot.target = target;
+    group.add(spot);
+    spotLights.push(spot);
+
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.028, 18), headlightLensMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(side * 0.56, 0.68, 2.16);
+    group.add(lens);
+
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.54), haloMat);
+    halo.position.set(side * 0.56, 0.68, 2.19);
+    group.add(halo);
+    headlightNodes.push({ side, lens, halo });
+  }
+
+  void loadRawGlb('./models/car_sedan.glb').then((template) => {
+    if (!template) return;
+
+    const { model, bounds } = cloneGlbNormalized(template, {
+      targetLength: 4.25,
+      rotationY: -Math.PI / 2,
+    });
+
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const remapMaterial = (mat: THREE.Material): THREE.Material => {
+        const cloned = mat.clone();
+        if (cloned instanceof THREE.MeshStandardMaterial) {
+          if (cloned.name === 'carMat') {
+            cloned.color.set('#3d6c72');
+            cloned.roughness = 0.48;
+            cloned.metalness = 0.25;
+            cloned.envMapIntensity = 1.1;
+          } else {
+            cloned.roughness = 0.72;
+            cloned.metalness = 0.16;
+          }
+        }
+        return cloned;
+      };
+
+      node.material = Array.isArray(node.material)
+        ? node.material.map(remapMaterial)
+        : remapMaterial(node.material);
+    });
+
+    enableShadows(model);
+
+    if (!bounds.isEmpty()) {
+      const size = new THREE.Vector3();
+      bounds.getSize(size);
+      const frontZ = bounds.max.z - 0.06;
+      const headY = bounds.min.y + size.y * 0.42;
+      const headX = size.x * 0.31;
+      for (let i = 0; i < headlightNodes.length; i++) {
+        const entry = headlightNodes[i];
+        entry.lens.position.set(entry.side * headX, headY, frontZ);
+        entry.halo.position.set(entry.side * headX, headY, frontZ + 0.03);
+        spotLights[i].position.set(entry.side * headX, headY, frontZ + 0.02);
+      }
+    }
+
+    fallbackGroup.visible = false;
+    group.add(model);
+  });
 
   const setHeadlightsFlicker = (intensity: number): void => {
     const clamped = Math.max(0, intensity);
     headlightLensMat.emissiveIntensity = 1.45 * clamped;
-    haloMat.opacity = Math.min(0.45, 0.34 * clamped);
-    beamLight.intensity = 2.8 * clamped;
+    haloMat.opacity = Math.min(0.48, 0.36 * clamped);
+    for (const spot of spotLights) {
+      spot.intensity = 2.2 * clamped;
+    }
   };
 
   return { group, setHeadlightsFlicker };

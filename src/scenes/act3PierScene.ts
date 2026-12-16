@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type {
   AABB,
   CharacterRig,
@@ -128,12 +130,142 @@ function lerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
   };
 }
 
+const rawGlbCache = new Map<string, Promise<THREE.Group | null>>();
+let sharedGlbLoader: GLTFLoader | null = null;
+
+function getRawGlbLoader(): GLTFLoader {
+  if (!sharedGlbLoader) {
+    const loader = new GLTFLoader();
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    loader.setDRACOLoader(dracoLoader);
+    sharedGlbLoader = loader;
+  }
+  return sharedGlbLoader;
+}
+
+function loadRawGlb(url: string): Promise<THREE.Group | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const cached = rawGlbCache.get(url);
+  if (cached) return cached;
+
+  const promise = getRawGlbLoader()
+    .loadAsync(url)
+    .then((gltf) => gltf.scene ?? new THREE.Group())
+    .catch(() => null);
+  rawGlbCache.set(url, promise);
+  return promise;
+}
+
+interface CloneGlbNormalizedOptions {
+  targetHeight?: number;
+  centerXZ?: boolean;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  sharedTextures?: Set<THREE.Texture>;
+}
+
+function cloneGlbNormalized(
+  template: THREE.Group,
+  opts: CloneGlbNormalizedOptions = {},
+): THREE.Group {
+  const instance = template.clone(true);
+  const castShadow = opts.castShadow ?? true;
+  const receiveShadow = opts.receiveShadow ?? true;
+
+  instance.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      if (node.geometry) {
+        node.geometry = node.geometry.clone();
+      }
+      if (Array.isArray(node.material)) {
+        node.material = node.material.map((m) => {
+          const cloned = m.clone();
+          if (opts.sharedTextures) {
+            for (const val of Object.values(cloned as unknown as Record<string, unknown>)) {
+              if (val && typeof val === 'object' && 'isTexture' in val) {
+                opts.sharedTextures.add(val as THREE.Texture);
+              }
+            }
+          }
+          return cloned;
+        });
+      } else if (node.material) {
+        const cloned = node.material.clone();
+        if (opts.sharedTextures) {
+          for (const val of Object.values(cloned as unknown as Record<string, unknown>)) {
+            if (val && typeof val === 'object' && 'isTexture' in val) {
+              opts.sharedTextures.add(val as THREE.Texture);
+            }
+          }
+        }
+        node.material = cloned;
+      }
+      node.castShadow = castShadow;
+      node.receiveShadow = receiveShadow;
+    }
+  });
+
+  instance.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(instance);
+  if (!bounds.isEmpty()) {
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    if (opts.targetHeight !== undefined && opts.targetHeight > 0 && size.y > 1e-5) {
+      const scaleFactor = opts.targetHeight / size.y;
+      instance.scale.multiplyScalar(scaleFactor);
+      instance.updateMatrixWorld(true);
+      bounds.setFromObject(instance);
+    }
+    if (opts.centerXZ) {
+      const center = new THREE.Vector3();
+      bounds.getCenter(center);
+      instance.position.x -= center.x;
+      instance.position.z -= center.z;
+    }
+    if (Number.isFinite(bounds.min.y)) {
+      instance.position.y -= bounds.min.y;
+    }
+  }
+  return instance;
+}
+
+const _groundBox = new THREE.Box3();
+const _legBox = new THREE.Box3();
+
+function alignObjectMinY(obj: THREE.Object3D, targetY = 0): void {
+  obj.updateMatrixWorld(true);
+  _groundBox.setFromObject(obj);
+  if (!_groundBox.isEmpty() && Number.isFinite(_groundBox.min.y)) {
+    obj.position.y += targetY - _groundBox.min.y;
+    obj.updateMatrixWorld(true);
+  }
+}
+
+function alignRigFeetToY(rig: CharacterRig, targetY = 0): void {
+  rig.root.updateMatrixWorld(true);
+  _groundBox.makeEmpty();
+  _legBox.setFromObject(rig.leftLeg);
+  if (!_legBox.isEmpty()) _groundBox.union(_legBox);
+  _legBox.setFromObject(rig.rightLeg);
+  if (!_legBox.isEmpty()) _groundBox.union(_legBox);
+  if (_groundBox.isEmpty()) {
+    _groundBox.setFromObject(rig.root);
+  }
+  if (!_groundBox.isEmpty() && Number.isFinite(_groundBox.min.y)) {
+    rig.root.position.y += targetY - _groundBox.min.y;
+  }
+}
+
 export function buildAct3Scene(): SceneBuilderResult {
   const group = new THREE.Group();
   group.name = 'Act3PierAndLighthouseScene';
 
   const sharedTextures = new Set<THREE.Texture>();
   const localTextures: THREE.Texture[] = [];
+  let disposed = false;
 
   const getCachedTex = (
     id: PainterlyTextureId,
@@ -177,17 +309,17 @@ export function buildAct3Scene(): SceneBuilderResult {
   // -------------------------------------------------------------------------
   // 2. Surrounding Animated Dark Reflective Ocean (Y < -1.2)
   // -------------------------------------------------------------------------
-  const water = createWaterMesh(120, 120);
-  water.mesh.position.set(0, -1.32, 4);
+  const water = createWaterMesh(260, 260);
+  water.mesh.position.set(0, -1.32, 18);
   group.add(water.mesh);
 
   const seabedMat = new THREE.MeshStandardMaterial({
     color: 0x07101c,
     roughness: 0.95,
   });
-  const seabed = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), seabedMat);
+  const seabed = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), seabedMat);
   seabed.rotation.x = -Math.PI / 2;
-  seabed.position.set(0, -2.4, 4);
+  seabed.position.set(0, -2.4, 18);
   group.add(seabed);
 
   // -------------------------------------------------------------------------
@@ -207,6 +339,14 @@ export function buildAct3Scene(): SceneBuilderResult {
     rimColor: 0x6888ad,
     rimStrength: 0.18,
   });
+  const coastalShoulderMat = createPainterlyMaterial({
+    customTexture: getCachedTex('asphalt_wet', 10, 8),
+    color: 0x2c3642,
+    roughness: 0.72,
+    metalness: 0.08,
+    rimColor: 0x577599,
+    rimStrength: 0.16,
+  });
 
   // Main parking pullout deck (top at y = 0)
   const pulloutSlab = new THREE.Mesh(
@@ -217,7 +357,32 @@ export function buildAct3Scene(): SceneBuilderResult {
   pulloutSlab.receiveShadow = true;
   group.add(pulloutSlab);
 
-  // Concrete seawall curb along water edge outside pier span
+  // Expanded coastal shoreline shoulders & backdrop terrain so no slab edges float over water
+  const westShoulder = new THREE.Mesh(
+    new THREE.BoxGeometry(36, 1.6, 11.2),
+    coastalShoulderMat,
+  );
+  westShoulder.position.set(-27.5, -0.94, -8.5);
+  westShoulder.receiveShadow = true;
+  group.add(westShoulder);
+
+  const eastShoulder = new THREE.Mesh(
+    new THREE.BoxGeometry(36, 1.6, 11.2),
+    coastalShoulderMat,
+  );
+  eastShoulder.position.set(27.5, -0.94, -8.5);
+  eastShoulder.receiveShadow = true;
+  group.add(eastShoulder);
+
+  const northShoreBackdrop = new THREE.Mesh(
+    new THREE.BoxGeometry(180, 2.2, 76),
+    coastalShoulderMat,
+  );
+  northShoreBackdrop.position.set(0, -1.26, -48.5);
+  northShoreBackdrop.receiveShadow = true;
+  group.add(northShoreBackdrop);
+
+  // Concrete seawall curb along water edge outside pier span + flanking shoreline wings
   for (const [cx, cw] of [
     [-6.4, 6.4],
     [6.4, 6.4],
@@ -228,20 +393,26 @@ export function buildAct3Scene(): SceneBuilderResult {
     curb.receiveShadow = true;
     group.add(curb);
   }
+  for (const side of [-1, 1]) {
+    const wingWall = new THREE.Mesh(new THREE.BoxGeometry(16, 0.9, 0.55), seawallMat);
+    wingWall.position.set(side * 17.6, -0.45, -3.12);
+    wingWall.receiveShadow = true;
+    group.add(wingWall);
+  }
 
-  // Visual coast road extending north behind the gate
+  // Visual coast road extending north behind the gate cleanly into the coastal bluff
   const coastRoadMat = createPainterlyMaterial({
-    customTexture: getCachedTex('asphalt_wet', 2, 5),
+    customTexture: getCachedTex('asphalt_wet', 2, 10),
     roughness: 0.28,
     metalness: 0.14,
     rimColor: 0x698eb8,
     rimStrength: 0.2,
   });
   const coastRoad = new THREE.Mesh(
-    new THREE.BoxGeometry(6.8, 1.2, 15),
+    new THREE.BoxGeometry(7.2, 1.2, 44),
     coastRoadMat,
   );
-  coastRoad.position.set(0, -0.62, -17.5);
+  coastRoad.position.set(0, -0.62, -32.0);
   coastRoad.receiveShadow = true;
   group.add(coastRoad);
 
@@ -272,6 +443,7 @@ export function buildAct3Scene(): SceneBuilderResult {
   const vanGroup = vanResult.group;
   vanGroup.position.set(-5.2, 0, -6.4);
   vanGroup.rotation.y = 0.45;
+  alignObjectMinY(vanGroup, 0);
   group.add(vanGroup);
 
   // Peeling bumper sticker on rear bumper
@@ -707,7 +879,7 @@ export function buildAct3Scene(): SceneBuilderResult {
   gateLight.position.set(0, 2.6, 0.45);
   gateGroup.add(gateLight);
 
-  // Distant Pinehaven Bluff & pulsing red KPINE 91.7 FM radio tower strobe
+  // Distant Pinehaven Bluff Ridge & pulsing red KPINE 91.7 FM radio tower strobe
   const bluffMat = new THREE.MeshStandardMaterial({
     color: 0x101724,
     roughness: 0.96,
@@ -716,6 +888,19 @@ export function buildAct3Scene(): SceneBuilderResult {
   bluffHill.position.set(-7, 3.2, -36);
   bluffHill.scale.set(1.4, 1, 0.8);
   group.add(bluffHill);
+
+  const farBluffSpecs: [number, number, number, number, number][] = [
+    [19, 2.4, -40, 18, 9],
+    [-26, 2.8, -42, 20, 10],
+    [38, 1.6, -34, 16, 7],
+    [-42, 1.9, -32, 17, 8],
+  ];
+  for (const [bx, by, bz, br, bh] of farBluffSpecs) {
+    const ridge = new THREE.Mesh(new THREE.ConeGeometry(br, bh, 7), bluffMat);
+    ridge.position.set(bx, by, bz);
+    ridge.scale.set(1.3, 1, 0.75);
+    group.add(ridge);
+  }
 
   const towerMast = new THREE.Mesh(
     new THREE.CylinderGeometry(0.08, 0.34, 13, 6),
@@ -888,11 +1073,75 @@ export function buildAct3Scene(): SceneBuilderResult {
     harborLamps.push({ pivot, light, baseIntensity: 1.65, phase });
   };
 
-  addHarborLamp(-2.95, 2.4, 0.2);
   addHarborLamp(2.95, 4.6, 1.5);
   addHarborLamp(-2.95, 9.8, 2.8);
-  addHarborLamp(2.95, 12.6, 4.1);
   addHarborLamp(5.15, 8.6, 5.2);
+
+  // 3 real sculpted ./models/street_lamp.glb harbor posts along the pier edge & coastal pullout
+  const sculptedLampMistPoolMat = new THREE.MeshBasicMaterial({
+    color: 0xffb85c,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const sculptedLampSpecs: { x: number; z: number; rotY: number; phase: number }[] = [
+    { x: -7.85, z: -3.45, rotY: 0.42, phase: 0.4 },
+    { x: -2.95, z: 2.4, rotY: Math.PI * 0.5, phase: 1.9 },
+    { x: 2.95, z: 12.6, rotY: -Math.PI * 0.5, phase: 3.7 },
+  ];
+  const sculptedLampAnchors: THREE.Group[] = [];
+  for (const spec of sculptedLampSpecs) {
+    const anchor = new THREE.Group();
+    anchor.name = 'SculptedHarborStreetLamp';
+    anchor.position.set(spec.x, 0, spec.z);
+    anchor.rotation.y = spec.rotY;
+    group.add(anchor);
+    sculptedLampAnchors.push(anchor);
+
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 10, 8),
+      harborLampMat,
+    );
+    bulb.position.set(0, 2.94, 0.98);
+    anchor.add(bulb);
+
+    const mistCone = createGodRayCone({
+      color: 0xffba5c,
+      opacity: 0.16,
+      radiusTop: 0.2,
+      radiusBottom: 1.85,
+      height: 3.0,
+    });
+    mistCone.position.set(0, 1.48, 0.98);
+    anchor.add(mistCone);
+
+    const mistPool = new THREE.Mesh(
+      new THREE.CircleGeometry(1.75, 24),
+      sculptedLampMistPoolMat,
+    );
+    mistPool.rotation.x = -Math.PI / 2;
+    mistPool.position.set(0, 0.015, 0.98);
+    anchor.add(mistPool);
+
+    const light = new THREE.PointLight(0xffb554, 1.95, 11.0, 1.45);
+    light.position.set(0, 2.86, 0.98);
+    anchor.add(light);
+    harborLamps.push({ pivot: anchor, light, baseIntensity: 1.95, phase: spec.phase });
+  }
+
+  void loadRawGlb('./models/street_lamp.glb').then((template) => {
+    if (!template || disposed) return;
+    for (const anchor of sculptedLampAnchors) {
+      const lampMesh = cloneGlbNormalized(template, {
+        targetHeight: 3.4,
+        castShadow: true,
+        receiveShadow: true,
+        sharedTextures,
+      });
+      anchor.add(lampMesh);
+    }
+  });
 
   // Expanding rain splash ripples across the rain-slick wooden pier planks
   const pierRainRipples = createRainSplashRipples(
@@ -1124,17 +1373,11 @@ export function buildAct3Scene(): SceneBuilderResult {
   headlandApron.receiveShadow = true;
   headlandGroup.add(headlandApron);
 
-  // Rugged coastal basalt boulders framing the outer headland drop-off
+  // North-approach shoreline basalt ledges (outer headland uses 4 real sculpted coastal_rock.glb boulders)
   const boulderSpecs: [number, number, number, number, number, number][] = [
-    [11.8, -0.4, 6.2, 1.2, 1.1, 1.4],
-    [12.1, -0.3, 8.8, 1.4, 1.3, 1.5],
-    [12.0, -0.35, 11.5, 1.3, 1.2, 1.6],
-    [11.6, -0.45, 14.1, 1.4, 1.0, 1.3],
-    [9.8, -0.55, 14.75, 1.6, 0.95, 1.1],
-    [6.3, -0.55, 14.7, 1.4, 0.9, 1.1],
-    [5.2, -0.65, 13.6, 1.0, 0.85, 1.0],
-    [6.6, -0.6, 4.9, 1.4, 0.9, 1.0],
-    [9.4, -0.5, 4.85, 1.6, 1.0, 1.2],
+    [11.8, -0.55, 6.2, 1.2, 1.0, 1.4],
+    [6.6, -0.65, 4.9, 1.4, 0.85, 1.0],
+    [9.4, -0.55, 4.85, 1.6, 0.95, 1.2],
   ];
   for (const [rx, ry, rz, sx, sy, sz] of boulderSpecs) {
     const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 0), rockMat);
@@ -1145,6 +1388,43 @@ export function buildAct3Scene(): SceneBuilderResult {
     boulder.receiveShadow = true;
     headlandGroup.add(boulder);
   }
+
+  // 4 real sculpted ./models/coastal_rock.glb boulders clustering around Lighthouse headland in ocean surf
+  const coastalRockSpecs: {
+    x: number;
+    y: number;
+    z: number;
+    targetHeight: number;
+    rotY: number;
+  }[] = [
+    { x: 11.85, y: -1.68, z: 9.25, targetHeight: 2.15, rotY: 0.45 },
+    { x: 11.75, y: -1.55, z: 12.15, targetHeight: 2.65, rotY: 2.15 },
+    { x: 10.25, y: -1.72, z: 13.95, targetHeight: 1.95, rotY: -1.15 },
+    { x: 6.25, y: -1.72, z: 13.85, targetHeight: 2.25, rotY: 1.35 },
+  ];
+  const coastalRockAnchors: { anchor: THREE.Group; targetHeight: number }[] = [];
+  for (const spec of coastalRockSpecs) {
+    const anchor = new THREE.Group();
+    anchor.name = 'SculptedCoastalRock';
+    anchor.position.set(spec.x, spec.y, spec.z);
+    anchor.rotation.y = spec.rotY;
+    headlandGroup.add(anchor);
+    coastalRockAnchors.push({ anchor, targetHeight: spec.targetHeight });
+  }
+
+  void loadRawGlb('./models/coastal_rock.glb').then((template) => {
+    if (!template || disposed) return;
+    for (const entry of coastalRockAnchors) {
+      const rockMesh = cloneGlbNormalized(template, {
+        targetHeight: entry.targetHeight,
+        centerXZ: true,
+        castShadow: true,
+        receiveShadow: true,
+        sharedTextures,
+      });
+      entry.anchor.add(rockMesh);
+    }
+  });
 
   // Towering Pinehaven Lighthouse at (8, 0, 11), rotated so door faces breakwater approach
   const lighthouse = createLighthouse();
@@ -1232,6 +1512,7 @@ export function buildAct3Scene(): SceneBuilderResult {
   judeRig.root.position.set(0.8, 0, 12.2);
   judeRig.root.rotation.y = Math.PI;
   judeRig.setPose('idle');
+  alignRigFeetToY(judeRig, 0);
   group.add(judeRig.root);
 
   const npcRigs: Partial<Record<CharacterRig['characterId'], CharacterRig>> = {
@@ -1278,6 +1559,9 @@ export function buildAct3Scene(): SceneBuilderResult {
 
     // Overlook low bench
     { minX: 7.7, maxX: 9.1, minZ: 13.32, maxZ: 13.72 },
+
+    // Coastal pullout streetlamp base
+    { minX: -8.15, maxX: -7.55, minZ: -3.75, maxZ: -3.15 },
 
     // Jude standing on the pier
     { minX: 0.48, maxX: 1.12, minZ: 11.88, maxZ: 12.52 },
@@ -1463,12 +1747,14 @@ export function buildAct3Scene(): SceneBuilderResult {
     // Harbor lamp gentle wind-pendulum sway & rain-wind shimmer
     const windGust = 0.85 + 0.25 * Math.sin(elapsed * 0.62);
     for (const lamp of harborLamps) {
-      lamp.pivot.rotation.z =
-        (Math.sin(elapsed * 2.15 + lamp.phase) * 0.044 +
-          Math.sin(elapsed * 0.85 + lamp.phase * 1.3) * 0.022) *
-        windGust;
-      lamp.pivot.rotation.x =
-        Math.cos(elapsed * 1.7 + lamp.phase) * 0.028 * windGust;
+      if (lamp.pivot.name !== 'SculptedHarborStreetLamp') {
+        lamp.pivot.rotation.z =
+          (Math.sin(elapsed * 2.15 + lamp.phase) * 0.044 +
+            Math.sin(elapsed * 0.85 + lamp.phase * 1.3) * 0.022) *
+          windGust;
+        lamp.pivot.rotation.x =
+          Math.cos(elapsed * 1.7 + lamp.phase) * 0.028 * windGust;
+      }
       lamp.light.intensity =
         lamp.baseIntensity + Math.sin(elapsed * 3.1 + lamp.phase) * 0.14;
     }
@@ -1496,6 +1782,7 @@ export function buildAct3Scene(): SceneBuilderResult {
       judeRig.setPose('idle');
     }
     updateCharacterRigAnimation(judeRig, dt, elapsed, 0, 1.7);
+    alignRigFeetToY(judeRig, 0);
   };
 
   // -------------------------------------------------------------------------
@@ -1531,6 +1818,8 @@ export function buildAct3Scene(): SceneBuilderResult {
   // 16. Dispose Resources Cleanly
   // -------------------------------------------------------------------------
   const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
     judeRig.dispose();
     water.dispose();
     coastalSeagulls.dispose();

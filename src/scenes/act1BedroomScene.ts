@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { AABB, HotspotAnchor, SceneBuilderResult, Vec3 } from '../types/scene';
 import type { StoryState } from '../types/story';
 import {
@@ -41,6 +43,86 @@ interface LeafParticle {
   speed: number;
   swayAmp: number;
   phase: number;
+}
+
+const rawGlbCache = new Map<string, Promise<THREE.Group | null>>();
+let sharedRawGlbLoader: GLTFLoader | null = null;
+
+function getRawGlbLoader(): GLTFLoader {
+  if (!sharedRawGlbLoader) {
+    sharedRawGlbLoader = new GLTFLoader();
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    sharedRawGlbLoader.setDRACOLoader(dracoLoader);
+  }
+  return sharedRawGlbLoader;
+}
+
+function loadRawGlb(url: string): Promise<THREE.Group | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const existing = rawGlbCache.get(url);
+  if (existing) {
+    return existing;
+  }
+  const promise = getRawGlbLoader()
+    .loadAsync(url)
+    .then((gltf) => gltf.scene ?? new THREE.Group())
+    .catch(() => null);
+  rawGlbCache.set(url, promise);
+  return promise;
+}
+
+function cloneGlbNormalized(
+  template: THREE.Group,
+  opts: {
+    targetHeight?: number;
+    rotationY?: number;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+  } = {},
+): THREE.Group {
+  const wrapper = new THREE.Group();
+  const instance = template.clone(true);
+  instance.updateMatrixWorld(true);
+
+  const bounds = new THREE.Box3().setFromObject(instance);
+  if (!bounds.isEmpty()) {
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    if (opts.targetHeight !== undefined && opts.targetHeight > 0 && size.y > 1e-5) {
+      const scaleFactor = opts.targetHeight / size.y;
+      instance.scale.multiplyScalar(scaleFactor);
+      instance.updateMatrixWorld(true);
+      bounds.setFromObject(instance);
+    }
+    if (Number.isFinite(bounds.min.y)) {
+      instance.position.y -= bounds.min.y;
+    }
+  }
+
+  const castShadow = opts.castShadow ?? true;
+  const receiveShadow = opts.receiveShadow ?? true;
+  instance.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      // Clone geometry/material per scene instance so scene.dispose() never corrupts cached templates
+      node.geometry = node.geometry.clone();
+      if (Array.isArray(node.material)) {
+        node.material = node.material.map((m) => m.clone());
+      } else if (node.material) {
+        node.material = node.material.clone();
+      }
+      node.castShadow = castShadow;
+      node.receiveShadow = receiveShadow;
+    }
+  });
+
+  if (opts.rotationY !== undefined) {
+    wrapper.rotation.y = opts.rotationY;
+  }
+  wrapper.add(instance);
+  return wrapper;
 }
 
 function makeCanvasTex(
@@ -624,8 +706,8 @@ function createDrivewayMailbox(customTextures: THREE.Texture[]): THREE.Group {
   });
   const flagMat = createPainterlyMaterial({ color: 0xc92c28, roughness: 0.48 });
 
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.05, 0.11), postMat);
-  post.position.y = 0.525;
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.07, 0.11), postMat);
+  post.position.y = 0.515;
   group.add(post);
 
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.1), postMat);
@@ -697,15 +779,15 @@ export function buildAct1Scene(): SceneBuilderResult {
   group.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xffb468, 2.25);
-  sunLight.position.set(-12, 9.5, 16);
+  sunLight.position.set(16, 8.5, 11);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 48;
-  sunLight.shadow.camera.left = -15;
-  sunLight.shadow.camera.right = 15;
-  sunLight.shadow.camera.top = 15;
-  sunLight.shadow.camera.bottom = -15;
+  sunLight.shadow.camera.far = 56;
+  sunLight.shadow.camera.left = -18;
+  sunLight.shadow.camera.right = 18;
+  sunLight.shadow.camera.top = 18;
+  sunLight.shadow.camera.bottom = -18;
   sunLight.shadow.bias = -0.0005;
   sunLight.shadow.normalBias = 0.02;
   group.add(sunLight);
@@ -763,17 +845,17 @@ export function buildAct1Scene(): SceneBuilderResult {
   step2.castShadow = true;
   group.add(step2);
 
-  // Exterior lawn & autumn asphalt driveway
+  // Exterior lawn & autumn asphalt driveway + neighborhood road
   const grassMat = createPainterlyMaterial({
     color: 0xffffff,
-    customTexture: getTexture('autumn_grass', 10, 9),
+    customTexture: getTexture('autumn_grass', 42, 42),
     roughness: 0.92,
     rimColor: 0xffb866,
     rimStrength: 0.15,
   });
-  const yardGround = new THREE.Mesh(new THREE.PlaneGeometry(34, 28), grassMat);
+  const yardGround = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), grassMat);
   yardGround.rotation.x = -Math.PI / 2;
-  yardGround.position.set(-0.5, -0.07, 9.0);
+  yardGround.position.set(-0.5, -0.072, 14.0);
   yardGround.receiveShadow = true;
   group.add(yardGround);
 
@@ -784,8 +866,8 @@ export function buildAct1Scene(): SceneBuilderResult {
     rimColor: 0xffb470,
     rimStrength: 0.14,
   });
-  const driveway = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.02, 13.8), asphaltMat);
-  driveway.position.set(-0.1, -0.068, 10.65);
+  const driveway = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.02, 13.85), asphaltMat);
+  driveway.position.set(-0.1, -0.068, 10.675);
   driveway.receiveShadow = true;
   group.add(driveway);
 
@@ -796,11 +878,69 @@ export function buildAct1Scene(): SceneBuilderResult {
     roughness: 0.88,
   });
   for (const cx of [-4.25, 4.05]) {
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 13.6), brickCurbMat);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 13.8), brickCurbMat);
     curb.position.set(cx, -0.045, 10.7);
     curb.castShadow = true;
     curb.receiveShadow = true;
     group.add(curb);
+  }
+
+  // Neighborhood asphalt road intersecting driveway cleanly at z = 17.6..24.8 (center z = 21.2)
+  const roadAsphaltMat = createPainterlyMaterial({
+    color: 0xffffff,
+    customTexture: getTexture('asphalt_wet', 36, 2),
+    roughness: 0.8,
+    rimColor: 0xffb470,
+    rimStrength: 0.14,
+  });
+  const neighborhoodRoad = new THREE.Mesh(new THREE.BoxGeometry(180, 0.02, 7.2), roadAsphaltMat);
+  neighborhoodRoad.name = 'NeighborhoodRoad';
+  neighborhoodRoad.position.set(-0.5, -0.068, 21.2);
+  neighborhoodRoad.receiveShadow = true;
+  group.add(neighborhoodRoad);
+
+  // Dashed weathered amber center line along neighborhood road
+  const roadStripeMat = createPainterlyMaterial({
+    color: 0xd9a24b,
+    roughness: 0.88,
+    rimStrength: 0.08,
+  });
+  const roadStripeGeo = new THREE.BoxGeometry(2.4, 0.002, 0.14);
+  for (let sx = -48; sx <= 48; sx += 5.4) {
+    const stripe = new THREE.Mesh(roadStripeGeo, roadStripeMat);
+    stripe.position.set(sx, -0.057, 21.2);
+    stripe.receiveShadow = true;
+    group.add(stripe);
+  }
+
+  // Front lawn split-rail yard fence along z = 16.8 flanking the driveway
+  const fencePostGeo = new THREE.BoxGeometry(0.12, 1.02, 0.12);
+  const fenceWings: Array<{ startX: number; endX: number; step: number }> = [
+    { startX: -23.6, endX: -4.4, step: 2.4 },
+    { startX: 4.2, endX: 23.4, step: 2.4 },
+  ];
+  for (const wing of fenceWings) {
+    const posts: number[] = [];
+    for (let px = wing.startX; px <= wing.endX + 0.01; px += wing.step) {
+      posts.push(px);
+      const post = new THREE.Mesh(fencePostGeo, woodPorchMat);
+      post.position.set(px, 0.43, 16.8);
+      post.castShadow = true;
+      post.receiveShadow = true;
+      group.add(post);
+    }
+    const spanWidth = posts[posts.length - 1] - posts[0];
+    const spanCenterX = (posts[0] + posts[posts.length - 1]) * 0.5;
+    for (const ry of [0.34, 0.72]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(spanWidth, 0.075, 0.05),
+        woodPorchMat,
+      );
+      rail.position.set(spanCenterX, ry, 16.8);
+      rail.castShadow = true;
+      rail.receiveShadow = true;
+      group.add(rail);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1280,43 +1420,129 @@ export function buildAct1Scene(): SceneBuilderResult {
   group.add(brokenVinylCluster);
 
   // ---------------------------------------------------------------------------
-  // 6. Driveway: 1963 Mercury Comet, Jude Rig, Mailbox & Autumn Trees
+  // 6. Driveway: 1963 Mercury Comet, Jude Rig, Mailbox, Streetlamp & Autumn Trees
   // ---------------------------------------------------------------------------
+  let disposed = false;
+
   const mercuryComet = createMercuryComet();
-  mercuryComet.position.set(-1.1, -0.06, 9.2);
+  mercuryComet.position.set(-1.1, -0.058, 9.2);
   mercuryComet.rotation.y = 0.28;
   group.add(mercuryComet);
 
   const judeRig = createCharacterRig('jude', { heldProp: 'guitar' });
-  judeRig.root.position.set(1.65, -0.06, 8.4);
+  judeRig.root.position.set(1.65, -0.058, 8.4);
   judeRig.root.rotation.y = 2.78;
   judeRig.setPose('guitar_play');
   group.add(judeRig.root);
 
   const mailbox = createDrivewayMailbox(customTextures);
-  mailbox.position.set(4.35, -0.06, 11.3);
+  mailbox.position.set(4.35, -0.068, 11.3);
   group.add(mailbox);
 
-  // Autumn trees flanking driveway & framing yard
+  // Real sculpted vintage streetlamp mounted by the driveway curb
+  const streetLampAnchor = new THREE.Group();
+  streetLampAnchor.name = 'DrivewayStreetLamp';
+  streetLampAnchor.position.set(4.6, -0.06, 14.2);
+  group.add(streetLampAnchor);
+
+  // Grounded stone footing collar anchoring post base cleanly into -0.072 lawn
+  const lampFootingMat = createPainterlyMaterial({
+    color: 0x5c5750,
+    textureId: 'concrete_rooftop',
+    roughness: 0.9,
+  });
+  const lampFooting = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.28, 0.04, 14),
+    lampFootingMat,
+  );
+  lampFooting.position.y = -0.002;
+  lampFooting.receiveShadow = true;
+  lampFooting.castShadow = true;
+  streetLampAnchor.add(lampFooting);
+
+  const streetLampHeadPivot = new THREE.Group();
+  streetLampHeadPivot.rotation.y = -Math.PI * 0.45;
+  streetLampAnchor.add(streetLampHeadPivot);
+
+  const streetLampLight = new THREE.PointLight(0xffb45c, 2.35, 14.5, 1.5);
+  streetLampLight.position.set(0, 3.04, 1.05);
+  streetLampHeadPivot.add(streetLampLight);
+
+  const streetLampBulbMat = createEmissiveGlowMaterial(0xffd282, 2.1);
+  const streetLampBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.055, 12, 10),
+    streetLampBulbMat,
+  );
+  streetLampBulb.position.set(0, 3.08, 1.05);
+  streetLampHeadPivot.add(streetLampBulb);
+
+  const streetLampHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xffb85c,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const streetLampHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.22, 12, 10),
+    streetLampHaloMat,
+  );
+  streetLampHalo.position.set(0, 3.06, 1.05);
+  streetLampHeadPivot.add(streetLampHalo);
+
+  void loadRawGlb('./models/street_lamp.glb').then((template) => {
+    if (disposed || !template) return;
+    const lampMesh = cloneGlbNormalized(template, {
+      targetHeight: 3.45,
+      rotationY: -Math.PI * 0.45,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    streetLampAnchor.add(lampMesh);
+
+    const lampBox = new THREE.Box3().setFromObject(lampMesh);
+    if (!lampBox.isEmpty()) {
+      const localArmTipZ = 1.08;
+      const localBulbY = 3.06;
+      streetLampLight.position.set(0, localBulbY, localArmTipZ);
+      streetLampBulb.position.set(0, localBulbY + 0.02, localArmTipZ);
+      streetLampHalo.position.set(0, localBulbY, localArmTipZ);
+    }
+  });
+
+  // Autumn trees flanking driveway, yard & ring of 12 background trees framing the sunset road
   const treeSpecs: Array<{ x: number; z: number; seed: number; scale: number }> = [
+    // Yard & driveway trees
     { x: -7.5, z: 5.6, seed: 11, scale: 1.05 },
     { x: -7.6, z: 12.6, seed: 23, scale: 1.15 },
     { x: 6.8, z: 5.2, seed: 37, scale: 1.0 },
     { x: 7.0, z: 13.0, seed: 41, scale: 1.12 },
-    { x: -10.5, z: 17.5, seed: 53, scale: 1.25 },
-    { x: 0.8, z: 18.4, seed: 67, scale: 1.18 },
-    { x: 9.8, z: 17.8, seed: 79, scale: 1.22 },
+    { x: -11.2, z: 15.6, seed: 53, scale: 1.24 },
+    { x: 10.6, z: 15.8, seed: 79, scale: 1.2 },
+    // Ring of 12 background trees framing the far side of the neighborhood road (z = 25..36, x = -24..24)
+    { x: -24.0, z: 26.8, seed: 101, scale: 1.32 },
+    { x: -19.5, z: 31.5, seed: 109, scale: 1.42 },
+    { x: -15.0, z: 26.2, seed: 127, scale: 1.26 },
+    { x: -10.5, z: 33.4, seed: 139, scale: 1.38 },
+    { x: -6.2, z: 27.0, seed: 151, scale: 1.28 },
+    { x: -1.8, z: 34.8, seed: 67, scale: 1.45 },
+    { x: 2.8, z: 26.5, seed: 163, scale: 1.24 },
+    { x: 7.4, z: 32.8, seed: 179, scale: 1.36 },
+    { x: 12.2, z: 26.0, seed: 193, scale: 1.28 },
+    { x: 16.8, z: 34.2, seed: 211, scale: 1.44 },
+    { x: 20.5, z: 27.4, seed: 227, scale: 1.3 },
+    { x: 24.0, z: 31.8, seed: 241, scale: 1.38 },
   ];
   const autumnTrees: Array<{ group: THREE.Group; phase: number }> = [];
   for (const t of treeSpecs) {
     const tree = createAutumnTree(t.seed);
-    tree.position.set(t.x, -0.07, t.z);
+    tree.position.set(t.x, -0.074, t.z);
     tree.scale.setScalar(t.scale);
     group.add(tree);
     autumnTrees.push({ group: tree, phase: t.seed * 0.37 });
   }
 
-  // Circling autumn birds high over the sunset driveway & distant passing headlights behind treeline
+  // Circling autumn birds high over the sunset driveway & distant passing headlights along road
   const glidingBirds = createGlidingBirds({
     count: 6,
     center: [-0.5, 0, 11.0],
@@ -1327,11 +1553,11 @@ export function buildAct1Scene(): SceneBuilderResult {
   });
   group.add(glidingBirds.group);
 
-  const distantTraffic = createDistantTrafficHeadlights(21.2, 32);
-  distantTraffic.group.position.y = -0.07;
+  const distantTraffic = createDistantTrafficHeadlights(21.2, 42);
+  distantTraffic.group.position.y = -0.058;
   group.add(distantTraffic.group);
 
-  // Scattered fallen amber/crimson autumn leaves on porch & driveway
+  // Scattered fallen amber/crimson autumn leaves on lawn & driveway (flush with each surface)
   const leafColors = [0xc94a28, 0xd97826, 0xe39e32, 0xa82e22];
   const staticLeafGeo = new THREE.PlaneGeometry(0.14, 0.09);
   staticLeafGeo.rotateX(-Math.PI / 2);
@@ -1346,8 +1572,9 @@ export function buildAct1Scene(): SceneBuilderResult {
   for (let i = 0; i < 36; i += 1) {
     const lx = -5.2 + ((i * 1.93) % 10.6);
     const lz = 3.8 + ((i * 2.71) % 10.2);
+    const onDriveway = lx >= -4.2 && lx <= 4.0 && lz >= 3.75 && lz <= 17.6;
     const leaf = new THREE.Mesh(staticLeafGeo, staticLeafMats[i % staticLeafMats.length]);
-    leaf.position.set(lx, -0.054, lz);
+    leaf.position.set(lx, onDriveway ? -0.055 : -0.069, lz);
     leaf.rotation.y = (i * 1.1) % (Math.PI * 2);
     group.add(leaf);
   }
@@ -1418,6 +1645,7 @@ export function buildAct1Scene(): SceneBuilderResult {
     { minX: -2.65, maxX: 0.45, minZ: 6.75, maxZ: 11.65 }, // 1963 Mercury Comet
     { minX: 1.3, maxX: 2.0, minZ: 8.05, maxZ: 8.75 }, // Jude
     { minX: 4.0, maxX: 4.7, minZ: 10.95, maxZ: 11.65 }, // Driveway mailbox
+    { minX: 4.35, maxX: 4.85, minZ: 13.95, maxZ: 14.45 }, // Driveway streetlamp post
   ];
 
   // ---------------------------------------------------------------------------
@@ -1543,6 +1771,11 @@ export function buildAct1Scene(): SceneBuilderResult {
     porchLight.intensity = 1.35 + Math.sin(elapsed * 2.1 + 0.7) * 0.08;
     porchWallLampBulbMat.emissiveIntensity = 1.45 + Math.sin(elapsed * 2.1 + 0.7) * 0.12;
 
+    const lampBuzz = Math.sin(elapsed * 3.1 + 1.4) * 0.08 + Math.sin(elapsed * 9.7) * 0.03;
+    streetLampLight.intensity = 2.35 + lampBuzz;
+    streetLampBulbMat.emissiveIntensity = 2.1 + lampBuzz * 0.8;
+    streetLampHaloMat.opacity = 0.24 + Math.sin(elapsed * 3.1 + 1.4) * 0.025;
+
     // Living world updates: billowing French door curtains, circling autumn birds, distant traffic
     frenchDoorCurtains.update(dt, elapsed);
     glidingBirds.update(dt, elapsed);
@@ -1627,7 +1860,6 @@ export function buildAct1Scene(): SceneBuilderResult {
     };
   };
 
-  let disposed = false;
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;

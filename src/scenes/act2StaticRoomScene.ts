@@ -411,12 +411,13 @@ export function buildAct2Scene(): SceneBuilderResult {
   // ---------------------------------------------------------------------------
   // 2. ELEVATED WOODEN STAGE & RIGGING (X: -4.2..2.8, Z: -6.8..-3.4, Y = 0.45)
   // ---------------------------------------------------------------------------
+  const stageTop = 0.45;
   const stageGroup = new THREE.Group();
   stageGroup.name = 'ClubStage';
   group.add(stageGroup);
 
-  const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.45, 3.4), stageWoodMat);
-  stageDeck.position.set(-0.7, 0.225, -5.1);
+  const stageDeck = new THREE.Mesh(new THREE.BoxGeometry(7.0, stageTop, 3.4), stageWoodMat);
+  stageDeck.position.set(-0.7, stageTop * 0.5, -5.1);
   stageDeck.castShadow = true;
   stageDeck.receiveShadow = true;
   stageGroup.add(stageDeck);
@@ -433,46 +434,89 @@ export function buildAct2Scene(): SceneBuilderResult {
 
   // Stage-left Hero Amp Stack (subject of flag_act2_amp_blown)
   const stageAmpHero = createAmpStack();
-  stageAmpHero.position.set(-2.4, 0.45, -4.85);
+  stageAmpHero.position.set(-2.4, stageTop, -4.85);
   stageAmpHero.rotation.y = 0.25;
   stageGroup.add(stageAmpHero);
   const heroAmpBasePos = stageAmpHero.position.clone();
 
   // Stage-right Twin Amp Stack
   const stageAmpRight = createAmpStack();
-  stageAmpRight.position.set(1.7, 0.45, -5.05);
+  stageAmpRight.position.set(1.7, stageTop, -5.05);
   stageAmpRight.rotation.y = -0.28;
   stageGroup.add(stageAmpRight);
   const rightAmpBasePos = stageAmpRight.position.clone();
 
   // Drum kit upstage center
   const drumKit = createDrumKit();
-  drumKit.position.set(-0.35, 0.45, -5.55);
+  drumKit.position.set(-0.35, stageTop, -5.55);
   stageGroup.add(drumKit);
 
   // Vocal Mic Stand downstage center
   const micStand = createMicStand();
-  micStand.position.set(-0.6, 0.45, -3.9);
+  micStand.position.set(-0.6, stageTop, -3.9);
   stageGroup.add(micStand);
 
-  // Floor wedge monitors along stage lip
+  // Floor wedge monitors along stage lip (flat-bottomed extruded trapezoid flush on stageTop)
+  const wedgeProfile = new THREE.Shape();
+  wedgeProfile.moveTo(-0.18, 0);
+  wedgeProfile.lineTo(0.18, 0);
+  wedgeProfile.lineTo(0.18, 0.09);
+  wedgeProfile.lineTo(-0.08, 0.25);
+  wedgeProfile.lineTo(-0.18, 0.22);
+  wedgeProfile.closePath();
+  const wedgeGeo = new THREE.ExtrudeGeometry(wedgeProfile, {
+    depth: 0.54,
+    bevelEnabled: false,
+  });
+  wedgeGeo.translate(0, 0, -0.27);
+  wedgeGeo.rotateY(Math.PI / 2);
+
   for (const wx of [-1.55, 0.35]) {
-    const wedge = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.36), tolexMat);
-    wedge.position.set(wx, 0.56, -3.72);
-    wedge.rotation.x = -0.42;
+    const wedge = new THREE.Mesh(wedgeGeo, tolexMat);
+    wedge.position.set(wx, stageTop, -3.72);
     wedge.castShadow = true;
+    wedge.receiveShadow = true;
     stageGroup.add(wedge);
   }
 
-  // Indie Electric Guitars on A-frame stands
+  // Indie Electric Guitars resting cleanly on tubular A-frame stands at stageTop
+  const addGuitarAFrameStand = (gx: number, gz: number, rotY: number): void => {
+    const stand = new THREE.Group();
+    stand.position.set(gx, stageTop, gz);
+    stand.rotation.y = rotY;
+    for (const sx of [-0.14, 0.14]) {
+      const frontFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.38, 8), darkMetalMat);
+      frontFoot.rotation.x = Math.PI / 2;
+      frontFoot.position.set(sx, 0.011, 0.04);
+      stand.add(frontFoot);
+
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.44, 8), darkMetalMat);
+      leg.position.set(sx, 0.21, -0.08);
+      leg.rotation.x = 0.32;
+      stand.add(leg);
+
+      const cradle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8), darkMetalMat);
+      cradle.rotation.x = Math.PI / 2;
+      cradle.position.set(sx, 0.045, 0.12);
+      stand.add(cradle);
+    }
+    const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.28, 8), darkMetalMat);
+    crossBar.rotation.z = Math.PI / 2;
+    crossBar.position.set(0, 0.38, -0.14);
+    stand.add(crossBar);
+    stageGroup.add(stand);
+  };
+
+  addGuitarAFrameStand(-1.55, -4.35, -0.32);
   const guitarRed = createElectricGuitar(0xc94a38);
-  guitarRed.position.set(-1.55, 0.45, -4.35);
-  guitarRed.rotation.set(-0.14, -0.32, 0);
+  guitarRed.position.set(-1.55, stageTop + 0.03, -4.35);
+  guitarRed.rotation.set(-0.18, -0.32, 0);
   stageGroup.add(guitarRed);
 
+  addGuitarAFrameStand(1.05, -4.6, 0.36);
   const guitarTeal = createElectricGuitar(0x3a7d8c);
-  guitarTeal.position.set(1.05, 0.45, -4.6);
-  guitarTeal.rotation.set(-0.14, 0.36, 0);
+  guitarTeal.position.set(1.05, stageTop + 0.03, -4.6);
+  guitarTeal.rotation.set(-0.18, 0.36, 0);
   stageGroup.add(guitarTeal);
 
   // Blown Amp Spark & Smoke VFX Group attached to stageAmpHero
@@ -535,10 +579,10 @@ export function buildAct2Scene(): SceneBuilderResult {
     victoryColor: number;
     phase: number;
   }> = [
-    { x: -2.6, targetX: -2.2, targetZ: -4.8, baseColor: 0xff9b42, victoryColor: 0xffd066, phase: 0.0 },
-    { x: -0.9, targetX: -0.6, targetZ: -4.2, baseColor: 0xe64598, victoryColor: 0xff58b8, phase: 1.3 },
-    { x: 0.6, targetX: -0.2, targetZ: -5.2, baseColor: 0xffad4f, victoryColor: 0xffe07d, phase: 2.5 },
-    { x: 2.0, targetX: 1.5, targetZ: -4.9, baseColor: 0xd9429c, victoryColor: 0xff6ac8, phase: 3.8 },
+    { x: -2.6, targetX: -2.2, targetZ: -4.8, baseColor: 0xff9436, victoryColor: 0xffcf64, phase: 0.0 },
+    { x: -0.9, targetX: -0.6, targetZ: -4.2, baseColor: 0xff3898, victoryColor: 0xff60c4, phase: 1.3 },
+    { x: 0.6, targetX: -0.2, targetZ: -5.2, baseColor: 0xffa644, victoryColor: 0xffe07d, phase: 2.5 },
+    { x: 2.0, targetX: 1.5, targetZ: -4.9, baseColor: 0xe6369c, victoryColor: 0xff6ac8, phase: 3.8 },
   ];
 
   for (const cfg of spotConfigs) {
@@ -548,10 +592,10 @@ export function buildAct2Scene(): SceneBuilderResult {
     group.add(can);
 
     const targetObj = new THREE.Object3D();
-    targetObj.position.set(cfg.targetX, 0.45, cfg.targetZ);
+    targetObj.position.set(cfg.targetX, stageTop, cfg.targetZ);
     group.add(targetObj);
 
-    const spot = new THREE.SpotLight(cfg.baseColor, 18, 12, 0.48, 0.55, 1.4);
+    const spot = new THREE.SpotLight(cfg.baseColor, 24, 13, 0.44, 0.62, 1.35);
     spot.position.set(cfg.x, 3.96, -3.32);
     spot.target = targetObj;
     spot.castShadow = true;
@@ -560,7 +604,7 @@ export function buildAct2Scene(): SceneBuilderResult {
 
     const cone = createGodRayCone({
       color: cfg.baseColor,
-      opacity: 0.18,
+      opacity: 0.21,
       radiusTop: 0.14,
       radiusBottom: 1.55,
       height: 4.1,
@@ -578,10 +622,15 @@ export function buildAct2Scene(): SceneBuilderResult {
       cone,
       baseColor: cfg.baseColor,
       victoryColor: cfg.victoryColor,
-      baseOpacity: 0.18,
+      baseOpacity: 0.21,
       phase: cfg.phase,
     });
   }
+
+  // Warm amber upstage rim light so band gear & silhouettes pop against the brick wall
+  const upstageRimLight = new THREE.PointLight(0xff9b44, 1.55, 7.5, 1.5);
+  upstageRimLight.position.set(-0.6, 2.6, -5.9);
+  group.add(upstageRimLight);
 
   // ---------------------------------------------------------------------------
   // 3. NEON BAR & COLE + "THE STATIC ROOM" SIGN (East Wall North, X: 5..7.9, Z: -5.5..-1.1)
@@ -650,9 +699,14 @@ export function buildAct2Scene(): SceneBuilderResult {
   );
   barLampCord.position.set(5.52, 4.28, -3.3);
   barGroup.add(barLampCord);
-  const barLampLight = new THREE.PointLight(0x7beeff, 1.4, 5.2, 1.6);
+  const barLampLight = new THREE.PointLight(0x5aeaff, 1.75, 5.5, 1.55);
   barLampLight.position.set(5.52, 2.95, -3.3);
   barGroup.add(barLampLight);
+
+  // Warm amber back-bar shelf glow framing Cole against the neon cyan sign
+  const backBarAmberLight = new THREE.PointLight(0xff9d48, 1.45, 4.4, 1.6);
+  backBarAmberLight.position.set(7.35, 1.75, -3.3);
+  barGroup.add(backBarAmberLight);
 
   // Cracked Tip Pickle Jar & Green "SAVE THE STATIC" flyer on counter
   const jarGlassMat = new THREE.MeshPhysicalMaterial({
@@ -739,6 +793,10 @@ export function buildAct2Scene(): SceneBuilderResult {
   const fohDesk = createBenchOrCrate(1.7, 0.85, 0.86);
   soundboardGroup.add(fohDesk);
 
+  const mixerRiser = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 0.54), darkMetalMat);
+  mixerRiser.position.set(-0.22, 0.888, 0);
+  soundboardGroup.add(mixerRiser);
+
   const mackieMixer = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.12, 0.56), darkMetalMat);
   mackieMixer.position.set(-0.22, 0.92, 0);
   mackieMixer.rotation.x = 0.14;
@@ -789,35 +847,42 @@ export function buildAct2Scene(): SceneBuilderResult {
   const kpinePlatterL = radioConsole.getObjectByName('leftPlatter') ?? null;
   const kpinePlatterR = radioConsole.getObjectByName('rightPlatter') ?? null;
 
-  // Stack of LSAT prep manuals & silver reel case on desk
+  // Stack of LSAT prep manuals & silver reel case on desk (flush on deskDeck top y = 0.80)
   const lsatColors = [0x2c4a6e, 0x8c2e2e, 0xd8d0bd];
   for (let i = 0; i < 3; i++) {
     const book = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.048, 0.22),
       createPainterlyMaterial({ color: lsatColors[i], roughness: 0.78 }),
     );
-    book.position.set(-0.22, 0.83 + i * 0.048, 0.78);
+    book.position.set(-0.22, 0.824 + i * 0.048, 0.78);
     book.rotation.y = (i - 1) * 0.12;
     kpineGroup.add(book);
   }
 
-  // Red ON AIR / REMOTE LED sign & light
+  // Red ON AIR / REMOTE LED sign & light + cool cyan console bounce for Sloane
   const onAirMat = createEmissiveGlowMaterial(0xff2c38, 2.0);
   const onAirLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.44), onAirMat);
   onAirLed.position.set(-0.34, 1.24, -0.78);
   kpineGroup.add(onAirLed);
 
-  const onAirLight = new THREE.PointLight(0xff4252, 1.8, 4.2, 1.6);
+  const onAirLight = new THREE.PointLight(0xff3b58, 1.85, 4.2, 1.6);
   onAirLight.position.set(-0.25, 1.6, 0);
   kpineGroup.add(onAirLight);
 
-  // Studio chair behind KPINE console for Sloane
+  const kpineDeskBounce = new THREE.PointLight(0x64dcff, 1.15, 3.6, 1.7);
+  kpineDeskBounce.position.set(-0.35, 1.45, 0);
+  kpineGroup.add(kpineDeskBounce);
+
+  // Studio chair behind KPINE console for Sloane (grounded disc base at y = 0)
   const sloaneChair = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 16), darkMetalMat);
   sloaneChair.position.set(0.68, 0.46, 0);
   kpineGroup.add(sloaneChair);
   const sloaneChairStem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.44, 10), chromeMat);
   sloaneChairStem.position.set(0.68, 0.22, 0);
   kpineGroup.add(sloaneChairStem);
+  const sloaneChairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.024, 16), darkMetalMat);
+  sloaneChairBase.position.set(0.68, 0.012, 0);
+  kpineGroup.add(sloaneChairBase);
 
   // ---------------------------------------------------------------------------
   // 5. INDIE MERCH TABLE (X = 5.4, Z = 5.6)
@@ -892,12 +957,20 @@ export function buildAct2Scene(): SceneBuilderResult {
   vipGroup.name = 'VIPVelvetCorner';
   group.add(vipGroup);
 
-  // Raised corner platform & velvet booth sofa
+  // Raised corner platform & velvet booth sofa + plush seat cushions (top y = 0.48)
   const vipSofaSeat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.44, 0.78), velvetMat);
   vipSofaSeat.position.set(-6.15, 0.22, 6.08);
   vipSofaSeat.castShadow = true;
   vipSofaSeat.receiveShadow = true;
   vipGroup.add(vipSofaSeat);
+
+  for (const cx of [-6.64, -5.66]) {
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.06, 0.72), velvetMat);
+    cushion.position.set(cx, 0.45, 6.06);
+    cushion.castShadow = true;
+    cushion.receiveShadow = true;
+    vipGroup.add(cushion);
+  }
 
   const vipSofaBack = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.92, 0.22), velvetMat);
   vipSofaBack.position.set(-6.15, 0.46, 6.45);
@@ -934,10 +1007,14 @@ export function buildAct2Scene(): SceneBuilderResult {
   waterGlass.position.set(-6.05, 0.735, 5.14);
   vipGroup.add(waterGlass);
 
-  // Velvet VIP rope & warm amber sconce
-  const vipLight = new THREE.PointLight(0xffb463, 1.9, 4.6, 1.6);
+  // Velvet VIP warm amber sconce + subtle magenta cross-rim so Julian pops
+  const vipLight = new THREE.PointLight(0xffae52, 2.15, 4.8, 1.55);
   vipLight.position.set(-6.15, 2.25, 5.5);
   vipGroup.add(vipLight);
+
+  const vipMagentaRim = new THREE.PointLight(0xd93c98, 1.05, 4.2, 1.6);
+  vipMagentaRim.position.set(-4.9, 2.1, 4.6);
+  vipGroup.add(vipMagentaRim);
 
   // ---------------------------------------------------------------------------
   // 7. MARA MEMORIAL POLAROID WALL (West wall north of archway: X = -7.82, Z = -2.85)
@@ -1234,16 +1311,20 @@ export function buildAct2Scene(): SceneBuilderResult {
   // ---------------------------------------------------------------------------
   // 9. AMBIENT CLUB LIGHTING & LIVING CLUB CROWD
   // ---------------------------------------------------------------------------
-  const hemiLight = new THREE.HemisphereLight(0x9a74be, 0x261a2e, 0.95);
+  const hemiLight = new THREE.HemisphereLight(0x825cb2, 0x1a1024, 0.62);
   group.add(hemiLight);
 
-  const danceFloorFill = new THREE.PointLight(0xb2549a, 1.6, 11.5, 1.4);
-  danceFloorFill.position.set(-1.5, 3.8, 1.5);
+  const danceFloorFill = new THREE.PointLight(0xd93fa2, 1.95, 11.5, 1.35);
+  danceFloorFill.position.set(-0.8, 3.6, -0.8);
   group.add(danceFloorFill);
 
-  const greenroomFill = new THREE.PointLight(0xffb46e, 1.9, 8.5, 1.4);
+  const greenroomFill = new THREE.PointLight(0xffae5e, 1.85, 8.5, 1.4);
   greenroomFill.position.set(-11.2, 2.78, 0.2);
   group.add(greenroomFill);
+
+  const archwayVioletRim = new THREE.PointLight(0x8864c8, 0.85, 5.0, 1.6);
+  archwayVioletRim.position.set(-8.3, 2.6, 0.2);
+  group.add(archwayVioletRim);
 
   // 16 animated clubgoers: front-of-stage crowd, bar patrons, and merch browsers
   const crowdSpecs: ClubCrowdMemberSpec[] = [
@@ -1509,21 +1590,21 @@ export function buildAct2Scene(): SceneBuilderResult {
 
     // Audio-reactive stage spotlights & god-ray beams (intensifying after gig)
     const pulseSpeed = isGigDone ? 3.1 : 1.65;
-    const baseSpotIntensity = isGigDone ? 24 : 18;
+    const baseSpotIntensity = isGigDone ? 30 : 24;
     const beatSpotBoost = 1 + beatEnergy * (isGigDone ? 0.65 : 0.42);
     for (const spot of stageSpots) {
       spot.light.intensity =
-        (baseSpotIntensity + Math.sin(elapsed * pulseSpeed + spot.phase) * 2.6) *
+        (baseSpotIntensity + Math.sin(elapsed * pulseSpeed + spot.phase) * 3.0) *
         beatSpotBoost;
       const coneMat = spot.cone.material as THREE.ShaderMaterial;
       if (coneMat.uniforms?.uOpacity) {
-        const baseConeOpacity = isGigDone ? 0.27 : spot.baseOpacity;
+        const baseConeOpacity = isGigDone ? 0.3 : spot.baseOpacity;
         coneMat.uniforms.uOpacity.value =
           baseConeOpacity * (0.88 + beatEnergy * (isGigDone ? 0.48 : 0.28));
       }
     }
     danceFloorFill.intensity =
-      (isGigDone ? 2.0 : 1.5) + beatEnergy * (isGigDone ? 1.4 : 0.85);
+      (isGigDone ? 2.5 : 1.95) + beatEnergy * (isGigDone ? 1.4 : 0.95);
 
     // Audio-reactive neon bar pulse
     const barPulse =

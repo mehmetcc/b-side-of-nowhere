@@ -17,10 +17,10 @@ interface MoodGradePreset {
 
 const MOOD_PRESETS: Record<SkyPreset, MoodGradePreset> = {
   golden_hour: {
-    warmth: 0.34,
-    shadowTint: new THREE.Vector3(0.03, 0.014, 0.004),
-    highlightTint: new THREE.Vector3(1.06, 0.99, 0.89),
-    saturation: 1.07,
+    warmth: 0.36,
+    shadowTint: new THREE.Vector3(0.016, 0.021, 0.035),
+    highlightTint: new THREE.Vector3(1.1, 1.01, 0.85),
+    saturation: 1.08,
     contrast: 1.03,
     vignetteStrength: 0.22,
   },
@@ -137,15 +137,30 @@ const PainterlyGradeShader = {
         color += vec3(0.11, 0.04, 0.12) * bandMask * rew * 0.55;
       }
 
+      // Subtle 35mm film halation around bright backlit highlights
+      vec2 texel = vec2(1.0) / max(uResolution, vec2(1.0));
+      vec2 haloOffset = texel * 4.5;
+      vec3 h1 = texture2D(tDiffuse, clamp(sampleUv + vec2( haloOffset.x,  haloOffset.y * 0.6), 0.001, 0.999)).rgb;
+      vec3 h2 = texture2D(tDiffuse, clamp(sampleUv + vec2(-haloOffset.x,  haloOffset.y * 0.6), 0.001, 0.999)).rgb;
+      vec3 h3 = texture2D(tDiffuse, clamp(sampleUv + vec2( haloOffset.x * 0.6, -haloOffset.y), 0.001, 0.999)).rgb;
+      vec3 h4 = texture2D(tDiffuse, clamp(sampleUv + vec2(-haloOffset.x * 0.6, -haloOffset.y), 0.001, 0.999)).rgb;
+      vec3 haloAvg = (h1 + h2 + h3 + h4) * 0.25;
+      float haloLuma = dot(haloAvg, vec3(0.2126, 0.7152, 0.0722));
+      float haloMask = smoothstep(0.68, 1.02, haloLuma);
+      vec3 halationTint = mix(vec3(0.95, 0.68, 0.58), vec3(1.0, 0.58, 0.28), clamp(uWarmth * 0.5 + 0.5, 0.0, 1.0));
+      color += haloAvg * halationTint * haloMask * 0.075;
+
       // Per-act painterly color grading (warmth/coolness + split toning)
       float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-      color.r += uWarmth * 0.042;
-      color.b -= uWarmth * 0.042;
+      float warmthWeight = mix(0.35, 1.0, clamp(luma * 1.25, 0.0, 1.0));
+      color.r += uWarmth * 0.040 * warmthWeight;
+      color.g += max(uWarmth, 0.0) * 0.010 * warmthWeight;
+      color.b -= uWarmth * 0.040 * warmthWeight;
 
-      float shadowMask = pow(1.0 - clamp(luma, 0.0, 1.0), 1.6);
-      float highlightMask = pow(clamp(luma, 0.0, 1.0), 1.4);
+      float shadowMask = pow(1.0 - clamp(luma, 0.0, 1.0), 1.65);
+      float highlightMask = pow(clamp(luma, 0.0, 1.0), 1.35);
       color += uShadowTint * shadowMask;
-      color *= mix(vec3(1.0), uHighlightTint, highlightMask * 0.55);
+      color *= mix(vec3(1.0), uHighlightTint, highlightMask * 0.62);
 
       luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
       color = mix(vec3(luma), color, uSaturation);
@@ -205,9 +220,9 @@ export class PostProcessPipeline {
     // cinematically without washing out text or faces.
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.32,
-      0.55,
-      0.78,
+      0.34,
+      0.62,
+      0.76,
     );
 
     this.outputPass = new OutputPass();
@@ -250,8 +265,9 @@ export class PostProcessPipeline {
   public setQuality(q: 'high' | 'medium'): void {
     if (this.disposed) return;
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.bloomPass.strength = q === 'high' ? 0.32 : 0.22;
-    this.bloomPass.radius = q === 'high' ? 0.55 : 0.45;
+    this.bloomPass.strength = q === 'high' ? 0.34 : 0.23;
+    this.bloomPass.radius = q === 'high' ? 0.62 : 0.48;
+    this.bloomPass.threshold = 0.76;
   }
 
   public setSize(w: number, h: number): void {

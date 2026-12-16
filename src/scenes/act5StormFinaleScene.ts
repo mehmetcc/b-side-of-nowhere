@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type {
   AABB,
   CharacterId,
@@ -79,6 +81,126 @@ function addBoxMesh(
   mesh.receiveShadow = receiveShadow;
   parent.add(mesh);
   return mesh;
+}
+
+const rawGlbCache = new Map<string, Promise<THREE.Group | null>>();
+let sharedGlbLoader: GLTFLoader | null = null;
+
+function getRawGlbLoader(): GLTFLoader {
+  if (!sharedGlbLoader) {
+    const loader = new GLTFLoader();
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    loader.setDRACOLoader(dracoLoader);
+    sharedGlbLoader = loader;
+  }
+  return sharedGlbLoader;
+}
+
+function loadRawGlb(url: string): Promise<THREE.Group | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const cached = rawGlbCache.get(url);
+  if (cached) return cached;
+
+  const promise = getRawGlbLoader()
+    .loadAsync(url)
+    .then((gltf) => gltf.scene ?? new THREE.Group())
+    .catch(() => null);
+  rawGlbCache.set(url, promise);
+  return promise;
+}
+
+interface CloneGlbNormalizedOptions {
+  targetHeight?: number;
+  centerXZ?: boolean;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  sharedTextures?: Set<THREE.Texture>;
+}
+
+function cloneGlbNormalized(
+  template: THREE.Group,
+  opts: CloneGlbNormalizedOptions = {},
+): THREE.Group {
+  const instance = template.clone(true);
+  const castShadow = opts.castShadow ?? true;
+  const receiveShadow = opts.receiveShadow ?? true;
+
+  instance.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      if (node.geometry) {
+        node.geometry = node.geometry.clone();
+      }
+      if (Array.isArray(node.material)) {
+        node.material = node.material.map((m) => {
+          const cloned = m.clone();
+          if (opts.sharedTextures) {
+            for (const val of Object.values(cloned as unknown as Record<string, unknown>)) {
+              if (val && typeof val === 'object' && 'isTexture' in val) {
+                opts.sharedTextures.add(val as THREE.Texture);
+              }
+            }
+          }
+          return cloned;
+        });
+      } else if (node.material) {
+        const cloned = node.material.clone();
+        if (opts.sharedTextures) {
+          for (const val of Object.values(cloned as unknown as Record<string, unknown>)) {
+            if (val && typeof val === 'object' && 'isTexture' in val) {
+              opts.sharedTextures.add(val as THREE.Texture);
+            }
+          }
+        }
+        node.material = cloned;
+      }
+      node.castShadow = castShadow;
+      node.receiveShadow = receiveShadow;
+    }
+  });
+
+  instance.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(instance);
+  if (!bounds.isEmpty()) {
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    if (opts.targetHeight !== undefined && opts.targetHeight > 0 && size.y > 1e-5) {
+      const scaleFactor = opts.targetHeight / size.y;
+      instance.scale.multiplyScalar(scaleFactor);
+      instance.updateMatrixWorld(true);
+      bounds.setFromObject(instance);
+    }
+    if (opts.centerXZ) {
+      const center = new THREE.Vector3();
+      bounds.getCenter(center);
+      instance.position.x -= center.x;
+      instance.position.z -= center.z;
+    }
+    if (Number.isFinite(bounds.min.y)) {
+      instance.position.y -= bounds.min.y;
+    }
+  }
+  return instance;
+}
+
+const _rigFootBox = new THREE.Box3();
+const _rigLegBox = new THREE.Box3();
+
+function alignRigFeetToY(rig: CharacterRig, targetY = 0): void {
+  rig.root.updateMatrixWorld(true);
+  _rigFootBox.makeEmpty();
+  _rigLegBox.setFromObject(rig.leftLeg);
+  if (!_rigLegBox.isEmpty()) _rigFootBox.union(_rigLegBox);
+  _rigLegBox.setFromObject(rig.rightLeg);
+  if (!_rigLegBox.isEmpty()) _rigFootBox.union(_rigLegBox);
+  if (_rigFootBox.isEmpty()) {
+    _rigFootBox.setFromObject(rig.root);
+  }
+  if (!_rigFootBox.isEmpty() && Number.isFinite(_rigFootBox.min.y)) {
+    rig.root.position.y += targetY - _rigFootBox.min.y;
+  }
 }
 
 function createGiantVinylSculpture(
@@ -548,6 +670,8 @@ export function buildAct5Scene(): SceneBuilderResult {
   // =========================================================================
   // LIGHTING & STORM ATMOSPHERE
   // =========================================================================
+  const stormFog = new THREE.FogExp2(0x1e2438, 0.0145);
+
   const hemiLight = new THREE.HemisphereLight(0x7084c4, 0x16182c, 0.95);
   group.add(hemiLight);
 
@@ -911,12 +1035,13 @@ export function buildAct5Scene(): SceneBuilderResult {
   elenaSunLight.position.set(0.2, 3.8, -2.85);
   elenaIsland.add(elenaSunLight);
 
-  // Translucent Elena standing softly beside the turntable
+  // Translucent Elena standing softly beside the turntable (flush on sunlit deck y = 0.04)
   const elenaRig = createCharacterRig('elena', { ghost: true });
   elenaRig.root.position.set(0.95, 0.04, -3.15);
   elenaRig.root.rotation.y = -2.42;
   elenaRig.setPose('idle');
   elenaRig.setGhostOpacity?.(0.62);
+  alignRigFeetToY(elenaRig, 0.04);
   elenaIsland.add(elenaRig.root);
 
   colliders.push({
@@ -1007,6 +1132,61 @@ export function buildAct5Scene(): SceneBuilderResult {
   const exitWallLampLight = new THREE.PointLight(0xffca80, 0.9, 4.5, 1.8);
   exitWallLampLight.position.set(2.05, 2.05, 0.52);
   thresholdGroup.add(exitWallLampLight);
+
+  // Real sculpted ./models/street_lamp.glb near the Memory Corridor / Rooftop exit threshold
+  const thresholdLampAnchor = new THREE.Group();
+  thresholdLampAnchor.name = 'ThresholdSculptedStreetLamp';
+  thresholdLampAnchor.position.set(3.35, 0, -1.35);
+  thresholdLampAnchor.rotation.y = -Math.PI * 0.35;
+  corridorGroup.add(thresholdLampAnchor);
+
+  const thresholdLampBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.105, 10, 8),
+    createEmissiveGlowMaterial(0xffc068, 1.9),
+  );
+  thresholdLampBulb.position.set(0, 2.86, 0.95);
+  thresholdLampAnchor.add(thresholdLampBulb);
+
+  const thresholdLampCone = createGodRayCone({
+    color: 0xffbc62,
+    opacity: 0.15,
+    radiusTop: 0.18,
+    radiusBottom: 1.65,
+    height: 2.9,
+  });
+  thresholdLampCone.position.set(0, 1.44, 0.95);
+  thresholdLampAnchor.add(thresholdLampCone);
+
+  const thresholdLampPool = new THREE.Mesh(
+    new THREE.CircleGeometry(1.5, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xffba5c,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  thresholdLampPool.rotation.x = -Math.PI / 2;
+  thresholdLampPool.position.set(0, 0.014, 0.95);
+  thresholdLampAnchor.add(thresholdLampPool);
+
+  const thresholdStreetLampLight = new THREE.PointLight(0xffb85c, 1.95, 9.5, 1.45);
+  thresholdStreetLampLight.position.set(0, 2.78, 0.95);
+  thresholdLampAnchor.add(thresholdStreetLampLight);
+
+  colliders.push({ minX: 3.05, maxX: 3.65, minZ: -1.65, maxZ: -1.05 });
+
+  void loadRawGlb('./models/street_lamp.glb').then((template) => {
+    if (!template || disposed) return;
+    const lampMesh = cloneGlbNormalized(template, {
+      targetHeight: 3.3,
+      castShadow: true,
+      receiveShadow: true,
+      sharedTextures,
+    });
+    thresholdLampAnchor.add(lampMesh);
+  });
 
   // =========================================================================
   // ZONE 2: STORM-TORN ROOFTOP OF THE STATIC ROOM (Z: 0..16, X: -8..8)
@@ -1180,6 +1360,7 @@ export function buildAct5Scene(): SceneBuilderResult {
   maraRig.root.rotation.y = 0.72;
   maraRig.setPose('guitar_play');
   maraRig.setGhostOpacity?.(0.42);
+  alignRigFeetToY(maraRig, 0);
   rooftopGroup.add(maraRig.root);
 
   colliders.push({ minX: -4.45, maxX: -3.15, minZ: 10.15, maxZ: 11.95 });
@@ -1228,6 +1409,7 @@ export function buildAct5Scene(): SceneBuilderResult {
   coleRig.root.position.set(-4.45, 0, 5.35);
   coleRig.root.rotation.y = 1.35;
   coleRig.setPose('idle');
+  alignRigFeetToY(coleRig, 0);
   rooftopGroup.add(coleRig.root);
 
   colliders.push({ minX: -6.35, maxX: -4.1, minZ: 4.3, maxZ: 6.6 });
@@ -1252,6 +1434,7 @@ export function buildAct5Scene(): SceneBuilderResult {
   sloaneRig.root.position.set(4.55, 0, 6.2);
   sloaneRig.root.rotation.y = -1.45;
   sloaneRig.setPose('talk');
+  alignRigFeetToY(sloaneRig, 0);
   rooftopGroup.add(sloaneRig.root);
 
   colliders.push({ minX: 4.2, maxX: 6.6, minZ: 5.4, maxZ: 7.9 });
@@ -1298,6 +1481,7 @@ export function buildAct5Scene(): SceneBuilderResult {
   judeRig.root.position.set(2.95, 0, 12.8);
   judeRig.root.rotation.y = -2.75;
   judeRig.setPose('rewind_hold');
+  alignRigFeetToY(judeRig, 0);
   rooftopGroup.add(judeRig.root);
 
   colliders.push(
@@ -1312,9 +1496,17 @@ export function buildAct5Scene(): SceneBuilderResult {
   backdropGroup.name = 'PinehavenHarborBackdrop';
   group.add(backdropGroup);
 
-  const waterController = createWaterMesh(115, 90);
-  waterController.mesh.position.set(0, -11.0, 54);
+  const waterController = createWaterMesh(260, 200);
+  waterController.mesh.position.set(0, -11.0, 72);
   backdropGroup.add(waterController.mesh);
+
+  const stormSeabed = new THREE.Mesh(
+    new THREE.PlaneGeometry(360, 320),
+    new THREE.MeshStandardMaterial({ color: 0x0b101d, roughness: 0.96 }),
+  );
+  stormSeabed.rotation.x = -Math.PI / 2;
+  stormSeabed.position.set(0, -11.4, 72);
+  backdropGroup.add(stormSeabed);
 
   const lighthouse = createLighthouse();
   lighthouse.position.set(-18, -11.0, 46);
@@ -1326,14 +1518,19 @@ export function buildAct5Scene(): SceneBuilderResult {
     color: 0x161926,
     roughness: 0.92,
   });
-  const windowGlowMat = createEmissiveGlowMaterial(0xffb76b, 1.35);
+  const windowGlowMat = createEmissiveGlowMaterial(0xffb76b, 1.55);
+  windowGlowMat.fog = true;
   const harborBuildings: [number, number, number, number, number][] = [
+    [-24, 29, 6.0, 6.2, 4.4],
     [-12, 24, 5.5, 7.5, 4.5],
     [-4, 27, 6.2, 6.0, 4.2],
     [5, 25, 5.8, 7.0, 4.8],
     [13, 28, 6.4, 8.2, 5.0],
+    [23, 30, 5.8, 6.4, 4.4],
     [-16, 33, 4.8, 5.5, 4.0],
     [11, 35, 5.2, 5.8, 4.0],
+    [-2, 38, 6.6, 5.2, 4.6],
+    [20, 40, 5.4, 5.0, 4.2],
   ];
   for (const [bx, bz, bw, bh, bd] of harborBuildings) {
     addBoxMesh(
@@ -1348,13 +1545,39 @@ export function buildAct5Scene(): SceneBuilderResult {
       false,
       false,
     );
-    const win = new THREE.Mesh(
-      new THREE.PlaneGeometry(bw * 0.45, 0.35),
-      windowGlowMat,
-    );
-    win.position.set(bx, -11.0 + bh * 0.65, bz - bd * 0.5 - 0.04);
-    win.rotation.y = Math.PI;
-    backdropGroup.add(win);
+    for (const rowFrac of [0.46, 0.72]) {
+      const win = new THREE.Mesh(
+        new THREE.PlaneGeometry(bw * 0.48, 0.32),
+        windowGlowMat,
+      );
+      win.position.set(bx, -11.0 + bh * rowFrac, bz - bd * 0.5 - 0.04);
+      win.rotation.y = Math.PI;
+      backdropGroup.add(win);
+    }
+  }
+
+  // Distant Pinehaven coastal headland ridge & harbor streetlight pinpoints fading into FogExp2
+  for (const [rx, rz, rr, rh] of [
+    [-28, 42, 16, 8],
+    [28, 44, 18, 9],
+    [0, 52, 24, 7],
+  ] as [number, number, number, number][]) {
+    const ridge = new THREE.Mesh(new THREE.ConeGeometry(rr, rh, 7), silhouetteMat);
+    ridge.position.set(rx, -11.0 + rh * 0.35, rz);
+    ridge.scale.set(1.4, 1, 0.8);
+    backdropGroup.add(ridge);
+  }
+  const harborLampSpecs: [number, number, number][] = [
+    [-19, -9.8, 22],
+    [-8, -9.8, 21.5],
+    [2, -9.8, 22],
+    [9, -9.8, 21.5],
+    [18, -9.8, 22.5],
+  ];
+  for (const [lx, ly, lz] of harborLampSpecs) {
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), windowGlowMat);
+    dot.position.set(lx, ly, lz);
+    backdropGroup.add(dot);
   }
 
   // =========================================================================
@@ -1447,8 +1670,15 @@ export function buildAct5Scene(): SceneBuilderResult {
   let smoothedBeat = 0;
   let disposed = false;
 
+  const syncSceneFog = (): void => {
+    if (group.parent instanceof THREE.Scene && group.parent.fog !== stormFog) {
+      group.parent.fog = stormFog;
+    }
+  };
+
   const applyVisualState = (storyState: StoryState): void => {
     if (disposed) return;
+    syncSceneFog();
 
     const flags = storyState.flags;
     elenaVisited = Boolean(flags.flag_act5_elena_visited);
@@ -1489,6 +1719,7 @@ export function buildAct5Scene(): SceneBuilderResult {
 
   const update = (dt: number, elapsed: number, storyState: StoryState): void => {
     if (disposed) return;
+    syncSceneFog();
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
 
     // Sync ending/flags cheaply if changed mid-dialogue
@@ -1614,6 +1845,15 @@ export function buildAct5Scene(): SceneBuilderResult {
       );
     }
 
+    // Keep all 5 NPCs grounded flush on their catwalk/rooftop deck surfaces
+    alignRigFeetToY(elenaRig, 0.04);
+    alignRigFeetToY(coleRig, 0);
+    alignRigFeetToY(sloaneRig, 0);
+    alignRigFeetToY(maraRig, 0);
+    alignRigFeetToY(judeRig, 0);
+
+    thresholdStreetLampLight.intensity = 1.95 + Math.sin(elapsed * 3.4) * 0.12;
+
     // Rooftop neon sign buzz & repeater beacon blink
     const neonFlicker =
       0.92 +
@@ -1675,6 +1915,10 @@ export function buildAct5Scene(): SceneBuilderResult {
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+
+    if (group.parent instanceof THREE.Scene && group.parent.fog === stormFog) {
+      group.parent.fog = null;
+    }
 
     for (const rig of Object.values(npcRigs)) {
       rig?.dispose();

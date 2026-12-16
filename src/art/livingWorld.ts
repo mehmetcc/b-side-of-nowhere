@@ -1,5 +1,58 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createPainterlyMaterial } from './shaders';
+
+interface LoadedGlbAsset {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
+const livingGlbCache = new Map<string, Promise<LoadedGlbAsset | null>>();
+let livingGltfLoader: GLTFLoader | null = null;
+
+function getLivingGltfLoader(): GLTFLoader {
+  if (!livingGltfLoader) {
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    livingGltfLoader = new GLTFLoader();
+    livingGltfLoader.setDRACOLoader(dracoLoader);
+  }
+  return livingGltfLoader;
+}
+
+function loadLivingGlb(url: string): Promise<LoadedGlbAsset | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const existing = livingGlbCache.get(url);
+  if (existing) {
+    return existing;
+  }
+  const promise = getLivingGltfLoader()
+    .loadAsync(url)
+    .then((gltf) => (gltf.scene ? { scene: gltf.scene, animations: gltf.animations ?? [] } : null))
+    .catch(() => null);
+  livingGlbCache.set(url, promise);
+  return promise;
+}
+
+function makeRoadGlowTexture(): THREE.CanvasTexture | null {
+  const created = tryCreateCanvas(128, 128);
+  if (!created) return null;
+  const { canvas, ctx } = created;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255, 226, 160, 0.9)');
+  grad.addColorStop(0.45, 'rgba(255, 204, 120, 0.42)');
+  grad.addColorStop(1, 'rgba(255, 190, 100, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export interface LivingWorldController {
   group: THREE.Group;
@@ -198,6 +251,7 @@ export function createClubCrowd(
 
   interface CrowdRigEntry {
     root: THREE.Group;
+    fallbackGroup: THREE.Group;
     torso: THREE.Group;
     head: THREE.Group;
     leftArm: THREE.Group;
@@ -206,9 +260,18 @@ export function createClubCrowd(
     seed: number;
     hasDrink: boolean;
     baseTorsoY: number;
+    modelWrapper: THREE.Group | null;
+    mixer: THREE.AnimationMixer | null;
+    primaryAction: THREE.AnimationAction | null;
+    sambaAction: THREE.AnimationAction | null;
+    isHvGirl: boolean;
+    baseModelY: number;
+    torsoBone: THREE.Object3D | null;
+    neckBone: THREE.Object3D | null;
   }
 
   const members: CrowdRigEntry[] = [];
+  let crowdDisposed = false;
 
   for (let i = 0; i < specs.length; i += 1) {
     const spec = specs[i];
@@ -219,7 +282,11 @@ export function createClubCrowd(
     root.name = `CrowdMember_${i}`;
     root.position.set(spec.position[0], spec.position[1], spec.position[2]);
     root.rotation.y = spec.yaw;
-    root.scale.setScalar(scaleJitter);
+
+    const fallbackGroup = new THREE.Group();
+    fallbackGroup.name = 'CrowdFallback';
+    fallbackGroup.scale.setScalar(scaleJitter);
+    root.add(fallbackGroup);
 
     const rimTint = i % 2 === 0 ? 0xa84896 : 0x5aa6d6;
     const shirtMat = tracker.trackMat(
@@ -254,13 +321,13 @@ export function createClubCrowd(
     rightLeg.position.set(-0.085, 0.43, 0);
     const pelvis = new THREE.Mesh(pelvisGeo, sharedDarkPantsMat);
     pelvis.position.set(0, 0.86, 0);
-    root.add(leftLeg, rightLeg, pelvis);
+    fallbackGroup.add(leftLeg, rightLeg, pelvis);
 
     // Articulated upper body
     const baseTorsoY = 0.9;
     const torso = new THREE.Group();
     torso.position.set(0, baseTorsoY, 0);
-    root.add(torso);
+    fallbackGroup.add(torso);
 
     const shirtMesh = new THREE.Mesh(torsoShirtGeo, shirtMat);
     shirtMesh.position.set(0, 0.21, 0.012);
@@ -364,8 +431,9 @@ export function createClubCrowd(
     }
 
     group.add(root);
-    members.push({
+    const entry: CrowdRigEntry = {
       root,
+      fallbackGroup,
       torso,
       head,
       leftArm,
@@ -374,6 +442,139 @@ export function createClubCrowd(
       seed: spec.seed,
       hasDrink,
       baseTorsoY,
+      modelWrapper: null,
+      mixer: null,
+      primaryAction: null,
+      sambaAction: null,
+      isHvGirl: i % 2 === 1,
+      baseModelY: 0,
+      torsoBone: null,
+      neckBone: null,
+    };
+    members.push(entry);
+
+    const targetHeight = 1.68 + rand() * 0.12;
+    const modelUrl = entry.isHvGirl
+      ? './models/char_hvgirl.glb'
+      : './models/char_cesium_man.glb';
+    const animSeedOffset = rand();
+
+    void loadLivingGlb(modelUrl).then((asset) => {
+      if (!asset || crowdDisposed) return;
+
+      const clone = SkeletonUtils.clone(asset.scene) as THREE.Group;
+      const mixer = new THREE.AnimationMixer(clone);
+      let primaryAction: THREE.AnimationAction | null = null;
+      let sambaAction: THREE.AnimationAction | null = null;
+
+      if (entry.isHvGirl) {
+        const idleClip =
+          THREE.AnimationClip.findByName(asset.animations, 'Idle') ?? asset.animations[0];
+        if (idleClip) {
+          primaryAction = mixer.clipAction(idleClip);
+          primaryAction.play();
+          primaryAction.time = animSeedOffset * Math.max(idleClip.duration, 0.1);
+        }
+        const sambaClip = THREE.AnimationClip.findByName(asset.animations, 'Samba');
+        if (sambaClip) {
+          sambaAction = mixer.clipAction(sambaClip);
+          sambaAction.play();
+          sambaAction.setEffectiveWeight(0);
+          sambaAction.time = animSeedOffset * Math.max(sambaClip.duration, 0.1);
+        }
+        mixer.update(0);
+      } else {
+        const walkClip =
+          THREE.AnimationClip.findByName(asset.animations, 'Anim_0') ?? asset.animations[0];
+        if (walkClip) {
+          primaryAction = mixer.clipAction(walkClip);
+          primaryAction.play();
+          primaryAction.paused = true;
+          primaryAction.time = 0;
+        }
+        mixer.update(0);
+      }
+
+      const wrapper = new THREE.Group();
+      wrapper.name = entry.isHvGirl ? 'CrowdHvGirlModel' : 'CrowdCesiumManModel';
+      wrapper.add(clone);
+      wrapper.updateMatrixWorld(true);
+
+      const bounds = new THREE.Box3().setFromObject(wrapper, true);
+      if (!bounds.isEmpty()) {
+        const size = new THREE.Vector3();
+        bounds.getSize(size);
+        const scaleFactor = targetHeight / Math.max(size.y, 1e-5);
+        wrapper.scale.multiplyScalar(scaleFactor);
+        wrapper.updateMatrixWorld(true);
+
+        bounds.setFromObject(wrapper, true);
+        const center = new THREE.Vector3();
+        bounds.getCenter(center);
+        wrapper.position.x -= center.x;
+        wrapper.position.z -= center.z;
+        if (Number.isFinite(bounds.min.y)) {
+          wrapper.position.y -= bounds.min.y;
+        }
+      }
+
+      const clubShirtTint = new THREE.Color(spec.shirtColor).lerp(
+        new THREE.Color(0x16141e),
+        0.46,
+      );
+      const clubJacketTint = new THREE.Color(spec.jacketColor).lerp(
+        new THREE.Color(0x12131a),
+        0.35,
+      );
+      const cesiumClubTint = new THREE.Color(spec.shirtColor).lerp(
+        new THREE.Color(0x6e6a7c),
+        0.62,
+      );
+
+      wrapper.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        node.castShadow = true;
+        node.receiveShadow = true;
+
+        const tintMat = (mat: THREE.Material): THREE.Material => {
+          const cloned = mat.clone();
+          if (cloned instanceof THREE.MeshStandardMaterial) {
+            if (entry.isHvGirl) {
+              if (cloned.name === 'T-shirt') {
+                cloned.color.copy(clubShirtTint);
+                cloned.roughness = 0.78;
+              } else if (cloned.name === 'short') {
+                cloned.color.copy(clubJacketTint);
+                cloned.roughness = 0.82;
+              }
+            } else if (cloned.name === 'Cesium_Man-effect') {
+              cloned.color.copy(cesiumClubTint);
+              cloned.roughness = 0.78;
+              cloned.metalness = 0.06;
+            }
+          }
+          return cloned;
+        };
+
+        node.material = Array.isArray(node.material)
+          ? node.material.map(tintMat)
+          : tintMat(node.material);
+      });
+
+      entry.modelWrapper = wrapper;
+      entry.mixer = mixer;
+      entry.primaryAction = primaryAction;
+      entry.sambaAction = sambaAction;
+      entry.baseModelY = wrapper.position.y;
+      entry.torsoBone = entry.isHvGirl
+        ? clone.getObjectByName('mixamorig:Spine1') ?? clone.getObjectByName('mixamorig:Spine') ?? null
+        : clone.getObjectByName('Skeleton_torso_joint_2') ?? null;
+      entry.neckBone = entry.isHvGirl
+        ? clone.getObjectByName('mixamorig:Head') ?? clone.getObjectByName('mixamorig:Neck') ?? null
+        : clone.getObjectByName('Skeleton_neck_joint_1') ?? null;
+
+      fallbackGroup.visible = false;
+      root.add(wrapper);
     });
   }
 
@@ -396,6 +597,40 @@ export function createClubCrowd(
         const nod = Math.sin(phase) * (0.08 + smoothedBeat * 0.09);
         const sway = Math.sin(swayPhase) * 0.055 * energyBoost;
         const bounce = Math.abs(Math.sin(phase)) * (0.012 + smoothedBeat * 0.022);
+
+        if (m.modelWrapper) {
+          if (m.mixer) {
+            if (m.isHvGirl) {
+              const rate = 0.65 + smoothedBeat * 0.7;
+              if (m.primaryAction) {
+                m.primaryAction.paused = smoothedBeat < 0.02 && rate <= 0;
+              }
+              if (m.sambaAction) {
+                const sambaWeight = THREE.MathUtils.clamp((smoothedBeat - 0.18) * 0.55, 0, 0.48);
+                m.sambaAction.setEffectiveWeight(sambaWeight);
+              }
+              m.mixer.update(safeDt * rate);
+            } else {
+              // Keep Cesium Man's walk cycle posed cleanly around t = 0.0 when idle
+              if (m.primaryAction) {
+                m.primaryAction.paused = true;
+                m.primaryAction.time = 0;
+              }
+              m.mixer.update(0);
+            }
+          }
+
+          m.modelWrapper.position.y = m.baseModelY + bounce * 0.55;
+          m.modelWrapper.rotation.z = sway * 0.45;
+          if (m.torsoBone) {
+            m.torsoBone.rotation.x += Math.max(0, nod) * 0.35;
+            m.torsoBone.rotation.z += sway * 0.6;
+          }
+          if (m.neckBone) {
+            m.neckBone.rotation.x += nod * 0.7;
+          }
+          continue;
+        }
 
         m.torso.position.y = m.baseTorsoY + bounce;
         m.torso.rotation.z = sway;
@@ -422,7 +657,26 @@ export function createClubCrowd(
         }
       }
     },
-    dispose: tracker.dispose,
+    dispose: (): void => {
+      crowdDisposed = true;
+      for (const m of members) {
+        m.mixer?.stopAllAction();
+        if (m.modelWrapper) {
+          m.root.remove(m.modelWrapper);
+          m.modelWrapper.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              if (Array.isArray(obj.material)) {
+                for (const mat of obj.material) mat.dispose();
+              } else if (obj.material) {
+                obj.material.dispose();
+              }
+            }
+          });
+          m.modelWrapper = null;
+        }
+      }
+      tracker.dispose();
+    },
   };
 }
 
@@ -1407,108 +1661,35 @@ export function createDistantTrafficHeadlights(
   group.position.set(0, 0, zPos);
   const tracker = createDisposableTracker(group);
 
-  const carRig = new THREE.Group();
-  carRig.name = 'PassingCarLights';
-  group.add(carRig);
+  const sweepRig = new THREE.Group();
+  sweepRig.name = 'PassingCarLightSweep';
+  group.add(sweepRig);
 
-  // Subtle dark chassis silhouette behind treeline
-  const chassisMat = tracker.trackMat(
-    createPainterlyMaterial({
-      color: 0x16141a,
-      roughness: 0.7,
-      rimColor: 0xffa65a,
-      rimStrength: 0.2,
-    }),
-  );
-  const chassis = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.2, 0.82, 1.4)), chassisMat);
-  chassis.position.set(0, 0.56, 0);
-  carRig.add(chassis);
+  const roadGlowTex = makeRoadGlowTexture();
+  if (roadGlowTex) tracker.trackTex(roadGlowTex);
 
-  const headlightBulbMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xfff0c4,
-      transparent: true,
-      opacity: 0.95,
-    }),
-  );
-  const taillightBulbMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff3b28,
-      transparent: true,
-      opacity: 0.9,
-    }),
-  );
-  const coneMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xffdfa0,
-      transparent: true,
-      opacity: 0.18,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const tailGlowMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff3024,
-      transparent: true,
-      opacity: 0.22,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  );
   const roadPoolMat = tracker.trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xffd28a,
+      map: roadGlowTex,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
 
-  const bulbGeo = tracker.trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
-  const coneGeo = tracker.trackGeo(new THREE.ConeGeometry(1.15, 7.2, 18, 1, true));
-  // Point cone tip at origin and project outward along +X
-  coneGeo.translate(0, -3.6, 0);
-  coneGeo.rotateZ(Math.PI / 2);
-
-  const tailConeGeo = tracker.trackGeo(new THREE.ConeGeometry(0.65, 2.8, 14, 1, true));
-  tailConeGeo.translate(0, -1.4, 0);
-  tailConeGeo.rotateZ(-Math.PI / 2);
-
-  const poolGeo = tracker.trackGeo(new THREE.CircleGeometry(3.4, 20));
+  const poolGeo = tracker.trackGeo(new THREE.CircleGeometry(3.8, 24));
   poolGeo.rotateX(-Math.PI / 2);
 
-  for (const laneZ of [-0.52, 0.52]) {
-    const headBulb = new THREE.Mesh(bulbGeo, headlightBulbMat);
-    headBulb.position.set(1.62, 0.52, laneZ);
-    carRig.add(headBulb);
-
-    const beamCone = new THREE.Mesh(coneGeo, coneMat);
-    beamCone.position.set(1.64, 0.52, laneZ);
-    beamCone.rotation.z = -0.06;
-    carRig.add(beamCone);
-
-    const tailBulb = new THREE.Mesh(bulbGeo, taillightBulbMat);
-    tailBulb.scale.setScalar(0.8);
-    tailBulb.position.set(-1.62, 0.54, laneZ);
-    carRig.add(tailBulb);
-
-    const tailGlow = new THREE.Mesh(tailConeGeo, tailGlowMat);
-    tailGlow.position.set(-1.64, 0.54, laneZ);
-    carRig.add(tailGlow);
-  }
-
   const roadPool = new THREE.Mesh(poolGeo, roadPoolMat);
-  roadPool.position.set(4.5, 0.04, 0);
-  roadPool.scale.set(1.45, 1, 0.72);
-  carRig.add(roadPool);
+  roadPool.position.set(2.8, 0.03, 0);
+  roadPool.scale.set(1.55, 1, 0.74);
+  sweepRig.add(roadPool);
 
-  const sweepLight = new THREE.PointLight(0xffcb82, 0, 14, 1.8);
-  sweepLight.position.set(2.4, 0.85, 0);
-  carRig.add(sweepLight);
+  const sweepLight = new THREE.PointLight(0xffcb82, 0, 16, 1.65);
+  sweepLight.position.set(1.6, 0.9, 0);
+  sweepRig.add(sweepLight);
 
   const cyclePeriod = 9.0;
   const passDuration = 4.3;
@@ -1520,31 +1701,28 @@ export function createDistantTrafficHeadlights(
       const cycleTime = elapsed % cyclePeriod;
 
       if (cycleTime > passDuration) {
-        carRig.visible = false;
+        sweepRig.visible = false;
         sweepLight.intensity = 0;
+        roadPoolMat.opacity = 0;
         return;
       }
 
-      carRig.visible = true;
+      sweepRig.visible = true;
       const progress = cycleTime / passDuration;
       const dir = cycleIndex % 2 === 0 ? 1 : -1;
       const halfSpan = xSpan * 0.5;
 
       const x = THREE.MathUtils.lerp(-halfSpan * dir, halfSpan * dir, progress);
-      carRig.position.set(x, 0, dir > 0 ? -0.6 : 0.6);
-      carRig.rotation.y = dir > 0 ? 0 : Math.PI;
+      sweepRig.position.set(x, 0, dir > 0 ? -0.6 : 0.6);
+      sweepRig.rotation.y = dir > 0 ? 0 : Math.PI;
 
-      // Soft edge fade as headlights emerge from & vanish behind the autumn trees
-      const fadeIn = THREE.MathUtils.smoothstep(progress, 0, 0.18);
-      const fadeOut = 1 - THREE.MathUtils.smoothstep(progress, 0.82, 1.0);
+      // Soft edge fade as headlight sweep washes across the distant autumn treeline
+      const fadeIn = THREE.MathUtils.smoothstep(progress, 0, 0.22);
+      const fadeOut = 1 - THREE.MathUtils.smoothstep(progress, 0.78, 1.0);
       const visibility = fadeIn * fadeOut;
 
-      headlightBulbMat.opacity = 0.95 * visibility;
-      taillightBulbMat.opacity = 0.9 * visibility;
-      coneMat.opacity = 0.19 * visibility;
-      tailGlowMat.opacity = 0.22 * visibility;
-      roadPoolMat.opacity = 0.16 * visibility;
-      sweepLight.intensity = 1.6 * visibility;
+      roadPoolMat.opacity = 0.22 * visibility;
+      sweepLight.intensity = 1.8 * visibility;
     },
     dispose: tracker.dispose,
   };

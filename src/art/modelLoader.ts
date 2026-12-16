@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export type PolyHavenModelId =
   | 'desk_lamp_arm_01'
@@ -19,14 +21,128 @@ export interface LoadGltfPropOptions {
   receiveShadow?: boolean;
 }
 
+export interface LoadedGlbAsset {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
+export interface CloneGlbNormalizedOptions {
+  targetHeight?: number;
+  targetLength?: number;
+  rotationY?: number;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+}
+
 const modelCache = new Map<PolyHavenModelId, Promise<THREE.Group | null>>();
+const rawGlbCache = new Map<string, Promise<LoadedGlbAsset | null>>();
 let sharedLoader: GLTFLoader | null = null;
+let sharedDracoLoader: DRACOLoader | null = null;
 
 function getGltfLoader(): GLTFLoader {
   if (!sharedLoader) {
     sharedLoader = new GLTFLoader();
+    sharedDracoLoader = new DRACOLoader();
+    sharedDracoLoader.setDecoderPath('./draco/');
+    sharedLoader.setDRACOLoader(sharedDracoLoader);
   }
   return sharedLoader;
+}
+
+/**
+ * Loads and caches a raw GLB asset (scene + animations) by URL.
+ * Returns `null` in Node/Vitest environments where `window` or `fetch` is unavailable.
+ */
+export function loadRawGlb(url: string): Promise<LoadedGlbAsset | null> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve(null);
+  }
+
+  const cached = rawGlbCache.get(url);
+  if (cached) {
+    return cached;
+  }
+
+  const promise = getGltfLoader()
+    .loadAsync(url)
+    .then((gltf) => ({
+      scene: gltf.scene ?? new THREE.Group(),
+      animations: gltf.animations ?? [],
+    }))
+    .catch(() => null);
+
+  rawGlbCache.set(url, promise);
+  return promise;
+}
+
+/**
+ * Clones a loaded GLB asset (preserving SkinnedMesh skeletons via SkeletonUtils),
+ * uniformly scales it to `targetHeight` or `targetLength`, centers X/Z to 0,
+ * shifts Y so the bottom rests flush on Y = 0, applies shadow flags, and wraps
+ * inside a pivot Group rotated by `opts.rotationY ?? 0`.
+ */
+export function cloneGlbNormalized(
+  asset: LoadedGlbAsset,
+  opts: CloneGlbNormalizedOptions = {},
+): THREE.Group {
+  const cloned = cloneSkeleton(asset.scene) as THREE.Group;
+  cloned.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(cloned);
+  if (!box.isEmpty()) {
+    const size = new THREE.Vector3();
+    box.getSize(size);
+
+    let scaleFactor = 1;
+    if (opts.targetHeight !== undefined && opts.targetHeight > 0 && size.y > 1e-5) {
+      scaleFactor = opts.targetHeight / size.y;
+    } else if (opts.targetLength !== undefined && opts.targetLength > 0) {
+      const maxHoriz = Math.max(size.x, size.z);
+      if (maxHoriz > 1e-5) {
+        scaleFactor = opts.targetLength / maxHoriz;
+      }
+    }
+
+    if (Math.abs(scaleFactor - 1) > 1e-6) {
+      cloned.scale.multiplyScalar(scaleFactor);
+      cloned.updateMatrixWorld(true);
+      box.setFromObject(cloned);
+    }
+
+    if (!box.isEmpty()) {
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      if (Number.isFinite(center.x)) {
+        cloned.position.x -= center.x;
+      }
+      if (Number.isFinite(center.z)) {
+        cloned.position.z -= center.z;
+      }
+      if (Number.isFinite(box.min.y)) {
+        cloned.position.y -= box.min.y;
+      }
+      cloned.updateMatrixWorld(true);
+    }
+  }
+
+  const castShadow = opts.castShadow ?? true;
+  const receiveShadow = opts.receiveShadow ?? true;
+
+  cloned.traverse((node) => {
+    if ((node as THREE.Mesh).isMesh) {
+      const mesh = node as THREE.Mesh;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      if ((node as THREE.SkinnedMesh).isSkinnedMesh) {
+        mesh.frustumCulled = false;
+      }
+    }
+  });
+
+  const pivot = new THREE.Group();
+  pivot.rotation.y = opts.rotationY ?? 0;
+  pivot.add(cloned);
+  return pivot;
 }
 
 function loadCachedModelTemplate(

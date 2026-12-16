@@ -3,6 +3,11 @@ import type { CharacterId } from '../types/story';
 import type { CharacterPose, CharacterRig } from '../types/scene';
 import { createFaceTexture, type PainterlyTextureId } from './textures';
 import { createPainterlyMaterial } from './shaders';
+import {
+  cloneGlbNormalized,
+  loadRawGlb,
+  type LoadedGlbAsset,
+} from './modelLoader';
 
 export type HeldPropType = 'guitar' | 'sketchbook' | 'walkman' | 'mic' | 'coffee';
 
@@ -869,23 +874,250 @@ function buildHeldProp(
   }
 }
 
+interface RealCharacterSpec {
+  url: string;
+  animUrl?: string;
+  filterPositionTracks?: boolean;
+  targetHeight: number;
+  kind: 'mixamo' | 'cesium';
+  recolor?: Record<string, number>;
+  tintAll?: number;
+  rimColor: number;
+  rimStrength: number;
+  emissiveColor?: number;
+  emissiveIntensity?: number;
+}
+
+const REAL_CHARACTER_SPECS: Record<CharacterId, RealCharacterSpec> = {
+  peyton: {
+    url: './models/char_hvgirl.glb',
+    targetHeight: 1.67,
+    kind: 'mixamo',
+    recolor: {
+      hair: 0xd4ae5c,
+      'T-shirt': 0x5e1824,
+      short: 0x1c202a,
+      belt: 0x1c202a,
+      brown: 0x151317,
+    },
+    rimColor: 0xdba96e,
+    rimStrength: 0.36,
+  },
+  sloane: {
+    url: './models/char_hvgirl.glb',
+    targetHeight: 1.69,
+    kind: 'mixamo',
+    recolor: {
+      hair: 0x7a2c1e,
+      'T-shirt': 0xc28422,
+      short: 0x1d1d24,
+    },
+    rimColor: 0xe8b96a,
+    rimStrength: 0.34,
+  },
+  elena: {
+    url: './models/char_hvgirl.glb',
+    targetHeight: 1.68,
+    kind: 'mixamo',
+    recolor: {
+      hair: 0xa86a3a,
+      'T-shirt': 0xe2d7c1,
+    },
+    rimColor: 0xffc67a,
+    rimStrength: 0.58,
+    emissiveColor: 0x422a14,
+    emissiveIntensity: 0.16,
+  },
+  mara: {
+    url: './models/char_michelle.glb',
+    animUrl: './models/char_hvgirl.glb',
+    filterPositionTracks: true,
+    targetHeight: 1.68,
+    kind: 'mixamo',
+    rimColor: 0x7ae2f0,
+    rimStrength: 0.56,
+    emissiveColor: 0x163847,
+    emissiveIntensity: 0.16,
+  },
+  jude: {
+    url: './models/char_cesium_man.glb',
+    targetHeight: 1.77,
+    kind: 'cesium',
+    tintAll: 0x6e85a6,
+    rimColor: 0x89a8d6,
+    rimStrength: 0.32,
+  },
+  cole: {
+    url: './models/char_cesium_man.glb',
+    targetHeight: 1.8,
+    kind: 'cesium',
+    tintAll: 0x9e6d55,
+    rimColor: 0xd99b66,
+    rimStrength: 0.3,
+  },
+  julian: {
+    url: './models/char_cesium_man.glb',
+    targetHeight: 1.81,
+    kind: 'cesium',
+    tintAll: 0x4a505e,
+    rimColor: 0x9aaec7,
+    rimStrength: 0.3,
+  },
+};
+
+function findObjectByNames(
+  root: THREE.Object3D,
+  names: readonly string[],
+): THREE.Object3D | null {
+  for (const name of names) {
+    const found = root.getObjectByName(name);
+    if (found) return found;
+  }
+  return null;
+}
+
+function attachGlbFresnelRim(
+  material: THREE.MeshStandardMaterial,
+  rimColor: number,
+  rimStrength: number,
+): void {
+  const rimUniforms = {
+    uRimColor: { value: new THREE.Color(rimColor) },
+    uRimStrength: { value: rimStrength },
+  };
+  material.userData.rimUniforms = rimUniforms;
+  material.userData.baseRimStrength = rimStrength;
+  material.customProgramCacheKey = () => 'glb_character_fresnel_rim_v1';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = rimUniforms.uRimColor;
+    shader.uniforms.uRimStrength = rimUniforms.uRimStrength;
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec3 uRimColor;
+uniform float uRimStrength;`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `{
+  vec3 cViewDir = normalize(vViewPosition);
+  vec3 cNormal = normalize(normal);
+  float cFresnel = pow(1.0 - clamp(abs(dot(cNormal, cViewDir)), 0.0, 1.0), 2.4);
+  gl_FragColor.rgb += uRimColor * cFresnel * uRimStrength;
+}
+#include <dithering_fragment>`,
+      );
+  };
+}
+
+function cloneAndStyleRealMaterials(
+  realModel: THREE.Group,
+  spec: RealCharacterSpec,
+  records: MaterialRecord[],
+): void {
+  const clonedMap = new Map<THREE.Material, THREE.Material>();
+
+  const cloneOne = (orig: THREE.Material): THREE.Material => {
+    const existing = clonedMap.get(orig);
+    if (existing) return existing;
+
+    const cloned = orig.clone();
+    if (cloned instanceof THREE.MeshStandardMaterial) {
+      const matName = cloned.name;
+      if (spec.recolor && matName in spec.recolor) {
+        cloned.color.setHex(spec.recolor[matName]);
+        if (matName === 'belt') {
+          cloned.roughness = Math.max(cloned.roughness, 0.55);
+          cloned.metalness = Math.min(cloned.metalness, 0.25);
+        }
+      } else if (spec.tintAll !== undefined) {
+        cloned.color.setHex(spec.tintAll);
+      }
+
+      if (spec.emissiveColor !== undefined) {
+        cloned.emissive.setHex(spec.emissiveColor);
+        cloned.emissiveIntensity = spec.emissiveIntensity ?? 0.15;
+      }
+
+      attachGlbFresnelRim(cloned, spec.rimColor, spec.rimStrength);
+      cloned.needsUpdate = true;
+    }
+
+    clonedMap.set(orig, cloned);
+    records.push({
+      material: cloned,
+      baseTransparent: cloned.transparent,
+      baseOpacity: cloned.opacity ?? 1,
+    });
+    return cloned;
+  };
+
+  realModel.traverse((node) => {
+    if (!(node as THREE.Mesh).isMesh) return;
+    const mesh = node as THREE.Mesh;
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map(cloneOne);
+    } else if (mesh.material) {
+      mesh.material = cloneOne(mesh.material);
+    }
+  });
+}
+
+function applyOpacityToMaterialRecords(
+  records: readonly MaterialRecord[],
+  opacity: number,
+): void {
+  for (const record of records) {
+    const mat = record.material;
+    const nextOpacity = record.baseOpacity * opacity;
+    const setOpacityFn = mat.userData.setOpacity as ((op: number) => void) | undefined;
+    if (typeof setOpacityFn === 'function') {
+      setOpacityFn(nextOpacity);
+      continue;
+    }
+
+    const shouldBeTransparent = record.baseTransparent || opacity < 0.999;
+    if (mat.transparent !== shouldBeTransparent) {
+      mat.transparent = shouldBeTransparent;
+      mat.needsUpdate = true;
+    }
+    mat.opacity = nextOpacity;
+    mat.depthWrite = !shouldBeTransparent;
+  }
+}
+
+function filterQuaternionOnlyClip(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const cloned = clip.clone();
+  cloned.tracks = cloned.tracks.filter(
+    (track) => track.name.endsWith('.quaternion') && !track.name.endsWith('.position'),
+  );
+  return cloned;
+}
+
 export function createCharacterRig(
   characterId: CharacterId,
   options?: CreateCharacterRigOptions,
 ): CharacterRig {
   const palette = CHARACTER_PALETTES[characterId];
   const materialRecords: MaterialRecord[] = [];
+  const realMaterialRecords: MaterialRecord[] = [];
   const makeMat = createMaterialRecorder(materialRecords, palette.rimColor, palette.rimStrength);
 
   const root = new THREE.Group();
   root.name = `Character_${characterId}`;
+
+  const fallback = new THREE.Group();
+  fallback.name = 'ProceduralFallback';
+  root.add(fallback);
 
   const hips = new THREE.Group();
   hips.name = 'Hips';
   hips.position.set(0, 0.9, 0);
   hips.userData.baseY = 0.9;
   hips.userData.characterId = characterId;
-  root.add(hips);
+  fallback.add(hips);
 
   const pelvisMat = makeMat({
     color: palette.pants,
@@ -951,34 +1183,20 @@ export function createCharacterRig(
     makeMat,
   );
 
+  let currentGhostOpacity = options?.ghost ? 0.56 : 1;
+  let disposed = false;
+
   const setGhostOpacity = (opacity: number): void => {
     const clamped = THREE.MathUtils.clamp(opacity, 0, 1);
+    currentGhostOpacity = clamped;
     root.visible = clamped > 0.001;
-
-    for (const record of materialRecords) {
-      const mat = record.material;
-      const nextOpacity = record.baseOpacity * clamped;
-      const setOpacityFn = mat.userData.setOpacity as ((opacity: number) => void) | undefined;
-      if (typeof setOpacityFn === 'function') {
-        setOpacityFn(nextOpacity);
-        continue;
-      }
-
-      const shouldBeTransparent = record.baseTransparent || clamped < 0.999;
-      if (mat.transparent !== shouldBeTransparent) {
-        mat.transparent = shouldBeTransparent;
-        mat.needsUpdate = true;
-      }
-      mat.opacity = nextOpacity;
-      mat.depthWrite = !shouldBeTransparent;
-    }
+    applyOpacityToMaterialRecords(materialRecords, clamped);
+    applyOpacityToMaterialRecords(realMaterialRecords, clamped);
   };
 
   if (options?.ghost) {
     setGhostOpacity(0.56);
   }
-
-  let disposed = false;
 
   const rig: CharacterRig = {
     characterId,
@@ -1000,19 +1218,40 @@ export function createCharacterRig(
     dispose: (): void => {
       if (disposed) return;
       disposed = true;
+
+      const mixer = root.userData.mixer as THREE.AnimationMixer | undefined;
+      const realModel = root.userData.realModel as THREE.Object3D | undefined;
+      if (mixer) {
+        mixer.stopAllAction();
+        if (realModel) {
+          mixer.uncacheRoot(realModel);
+        }
+      }
+
       const geometries = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();
 
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          geometries.add(obj.geometry);
-          if (Array.isArray(obj.material)) {
-            for (const mat of obj.material) materials.add(mat);
-          } else {
-            materials.add(obj.material);
+      // Dispose freshly allocated procedural geometries (fallback + held props).
+      // Shared geometries inside RealCharacterModel belong to the loadRawGlb cache.
+      for (const container of [fallback, propAnchor]) {
+        container.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            geometries.add(obj.geometry);
+            if (Array.isArray(obj.material)) {
+              for (const mat of obj.material) materials.add(mat);
+            } else {
+              materials.add(obj.material);
+            }
           }
-        }
-      });
+        });
+      }
+
+      for (const record of materialRecords) {
+        materials.add(record.material);
+      }
+      for (const record of realMaterialRecords) {
+        materials.add(record.material);
+      }
 
       for (const geom of geometries) {
         geom.dispose();
@@ -1021,8 +1260,118 @@ export function createCharacterRig(
         mat.dispose();
       }
       materialRecords.length = 0;
+      realMaterialRecords.length = 0;
     },
   };
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    const spec = REAL_CHARACTER_SPECS[characterId];
+    const assetPromise: Promise<[LoadedGlbAsset | null, LoadedGlbAsset | null]> = spec.animUrl
+      ? Promise.all([loadRawGlb(spec.url), loadRawGlb(spec.animUrl)])
+      : loadRawGlb(spec.url).then((asset) => [asset, null]);
+
+    void assetPromise.then(([asset, animAsset]) => {
+      if (disposed || !asset) return;
+
+      const realModel = cloneGlbNormalized(asset, {
+        targetHeight: spec.targetHeight,
+        rotationY: 0,
+        castShadow: true,
+        receiveShadow: true,
+      });
+      realModel.name = 'RealCharacterModel';
+
+      cloneAndStyleRealMaterials(realModel, spec, realMaterialRecords);
+      applyOpacityToMaterialRecords(realMaterialRecords, currentGhostOpacity);
+
+      const headBone = findObjectByNames(realModel, [
+        'mixamorigHead',
+        'mixamorig:Head',
+        'Skeleton_neck_joint_2',
+      ]);
+      const spineBone = findObjectByNames(realModel, [
+        'mixamorigSpine1',
+        'mixamorig:Spine1',
+        'mixamorigSpine',
+        'mixamorig:Spine',
+        'Skeleton_torso_joint_2',
+      ]);
+      const rightHandBone = findObjectByNames(realModel, [
+        'mixamorigRightHand',
+        'mixamorig:RightHand',
+        'Skeleton_arm_joint_R__3_',
+      ]);
+
+      const mixer = new THREE.AnimationMixer(realModel);
+      let idleAction: THREE.AnimationAction | null = null;
+      let walkAction: THREE.AnimationAction | null = null;
+
+      if (spec.kind === 'mixamo') {
+        const sourceClips = animAsset?.animations ?? asset.animations;
+        const rawIdle = sourceClips.find((c) => c.name === 'Idle') ?? sourceClips[0];
+        const rawWalk = sourceClips.find((c) => c.name === 'Walking') ?? rawIdle;
+
+        const idleClip = rawIdle
+          ? spec.filterPositionTracks
+            ? filterQuaternionOnlyClip(rawIdle)
+            : rawIdle
+          : null;
+        const walkClip = rawWalk
+          ? spec.filterPositionTracks
+            ? filterQuaternionOnlyClip(rawWalk)
+            : rawWalk
+          : null;
+
+        if (idleClip) {
+          idleAction = mixer.clipAction(idleClip);
+          idleAction.setLoop(THREE.LoopRepeat, Infinity);
+          idleAction.enabled = true;
+          idleAction.setEffectiveWeight(1);
+          idleAction.play();
+        }
+        if (walkClip) {
+          walkAction = mixer.clipAction(walkClip);
+          walkAction.setLoop(THREE.LoopRepeat, Infinity);
+          walkAction.enabled = true;
+          walkAction.setEffectiveWeight(idleAction ? 0 : 1);
+          walkAction.play();
+        }
+        mixer.update(0);
+      } else {
+        const walkClip =
+          asset.animations.find((c) => c.name === 'Anim_0' || c.name === 'animation_0') ??
+          asset.animations[0];
+        if (walkClip) {
+          walkAction = mixer.clipAction(walkClip);
+          walkAction.setLoop(THREE.LoopRepeat, Infinity);
+          walkAction.enabled = true;
+          walkAction.setEffectiveWeight(1);
+          walkAction.time = 0.28;
+          walkAction.paused = true;
+          walkAction.play();
+          mixer.update(0);
+        }
+      }
+
+      root.userData.realModel = realModel;
+      root.userData.mixer = mixer;
+      root.userData.modelKind = spec.kind;
+      root.userData.actions = { idle: idleAction, walk: walkAction };
+      root.userData.walkBlend = 0;
+      root.userData.headBone = headBone;
+      root.userData.spineBone = spineBone;
+      root.userData.rightHandBone = rightHandBone;
+      root.userData.realMaterials = realMaterialRecords.map((r) => r.material);
+
+      fallback.visible = false;
+      root.add(realModel);
+
+      if (options?.heldProp) {
+        root.add(propAnchor);
+        propAnchor.position.set(-0.22, 0.85, 0.14);
+      }
+    });
+  }
 
   return rig;
 }

@@ -1529,7 +1529,12 @@ export function createAutumnTree(seed = 1): THREE.Group {
         : tintMaterial(node.material);
     });
 
-    enableShadows(treeModel);
+    treeModel.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = false;
+        node.receiveShadow = true;
+      }
+    });
     fallbackGroup.visible = false;
     group.add(treeModel);
   });

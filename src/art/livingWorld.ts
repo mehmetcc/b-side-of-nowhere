@@ -528,7 +528,7 @@ export function createClubCrowd(
 
       wrapper.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
-        node.castShadow = true;
+        node.castShadow = false;
         node.receiveShadow = true;
         if ((node as THREE.SkinnedMesh).isSkinnedMesh) {
           node.frustumCulled = false;

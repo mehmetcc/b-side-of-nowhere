@@ -141,6 +141,12 @@ export class GameEngine {
 
   private lastProjectedHotspots: ProjectedHotspot[] = [];
   private emittedEmptyHotspots = false;
+  private lastHotspotEmitAt = 0;
+
+  private perfAccumMs = 0;
+  private perfFrames = 0;
+  private perfDowngradeTier = 0;
+  private maxAllowedDpr = 1.25;
 
   private rafId = 0;
   private lastTimestamp = 0;
@@ -291,8 +297,8 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxAllowedDpr));
 
     this.scene = new THREE.Scene();
 
@@ -372,6 +378,68 @@ export class GameEngine {
     this.cameraController.setDialogueFocus(null, this.peytonRig.root.position, null);
 
     this.scene.add(sceneResult.group);
+
+    // Cap high-cost shadow maps (1024px) and cap active dynamic PointLights/SpotLights
+    // per scene so Three.js PBR shaders don't loop over 20+ lights on every pixel.
+    const pointLights: THREE.PointLight[] = [];
+    const spotLights: THREE.SpotLight[] = [];
+    let hemiLight: THREE.HemisphereLight | null = null;
+    sceneResult.group.traverse((obj) => {
+      const shadow = (obj as THREE.Light).isLight
+        ? (obj as THREE.Light).shadow
+        : undefined;
+      if (shadow) {
+        if (shadow.mapSize.x > 1024 || shadow.mapSize.y > 1024) {
+          shadow.mapSize.set(
+            Math.min(shadow.mapSize.x, 1024),
+            Math.min(shadow.mapSize.y, 1024),
+          );
+          if (shadow.map) {
+            shadow.map.dispose();
+            shadow.map = null;
+          }
+        }
+      }
+      if (obj instanceof THREE.HemisphereLight && !hemiLight) {
+        hemiLight = obj;
+      } else if (obj instanceof THREE.PointLight) {
+        pointLights.push(obj);
+      } else if (obj instanceof THREE.SpotLight) {
+        spotLights.push(obj);
+      }
+    });
+
+    const MAX_ACTIVE_POINT_LIGHTS = 6;
+    if (pointLights.length > MAX_ACTIVE_POINT_LIGHTS) {
+      pointLights.sort(
+        (a, b) =>
+          b.intensity * (b.distance > 0 ? Math.min(b.distance, 24) : 12) -
+          a.intensity * (a.distance > 0 ? Math.min(a.distance, 24) : 12),
+      );
+      let culledEnergy = 0;
+      for (let i = MAX_ACTIVE_POINT_LIGHTS; i < pointLights.length; i++) {
+        const light = pointLights[i];
+        culledEnergy += light.intensity;
+        light.removeFromParent();
+        light.dispose();
+      }
+      if (hemiLight && culledEnergy > 0) {
+        (hemiLight as THREE.HemisphereLight).intensity = Math.min(
+          1.35,
+          (hemiLight as THREE.HemisphereLight).intensity + culledEnergy * 0.015,
+        );
+      }
+    }
+
+    const MAX_ACTIVE_SPOT_LIGHTS = 2;
+    if (spotLights.length > MAX_ACTIVE_SPOT_LIGHTS) {
+      spotLights.sort((a, b) => b.intensity - a.intensity);
+      for (let i = MAX_ACTIVE_SPOT_LIGHTS; i < spotLights.length; i++) {
+        const spot = spotLights[i];
+        spot.removeFromParent();
+        spot.dispose();
+      }
+    }
 
     const fogPreset = SKY_FOG_PRESETS[sceneResult.skyPreset] ?? SKY_FOG_PRESETS.golden_hour;
     this.scene.fog = new THREE.FogExp2(fogPreset.color, fogPreset.density);
@@ -686,9 +754,13 @@ export class GameEngine {
     if (this.disposed) return;
 
     if (settings.quality !== undefined) {
-      const maxDpr = settings.quality === 'high' ? 2 : 1.25;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+      this.maxAllowedDpr = settings.quality === 'high' ? 1.25 : 1.0;
+      const effectiveCap = this.perfDowngradeTier >= 1 ? 1.0 : this.maxAllowedDpr;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, effectiveCap));
       this.postProcess?.setQuality(settings.quality);
+      if (this.perfDowngradeTier < 2) {
+        this.postProcess?.setBloomEnabled(true);
+      }
     }
     if (settings.shadows !== undefined) {
       this.renderer.shadowMap.enabled = settings.shadows;
@@ -759,13 +831,35 @@ export class GameEngine {
 
     this.ensureWasmPhysics();
 
-    const rawDt = (now - this.lastTimestamp) / 1000;
+    const rawMs = now - this.lastTimestamp;
+    const rawDt = rawMs / 1000;
     this.lastTimestamp = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.08);
 
     if (!this.paused) {
       this.elapsed += dt;
       this.stepSimulation(dt);
+
+      // Lightweight adaptive GPU governor: step down DPR -> bloom if sustained < 48 FPS.
+      if (this.perfDowngradeTier < 2 && rawMs > 0 && rawMs < 250) {
+        this.perfAccumMs += rawMs;
+        this.perfFrames += 1;
+        if (this.perfFrames >= 45) {
+          const avgMs = this.perfAccumMs / this.perfFrames;
+          this.perfAccumMs = 0;
+          this.perfFrames = 0;
+          if (avgMs > 21) {
+            if (this.perfDowngradeTier === 0) {
+              this.perfDowngradeTier = 1;
+              this.renderer.setPixelRatio(1);
+              this.postProcess?.setSize(this.viewportWidth, this.viewportHeight);
+            } else if (this.perfDowngradeTier === 1) {
+              this.perfDowngradeTier = 2;
+              this.postProcess?.setBloomEnabled(false);
+            }
+          }
+        }
+      }
     }
 
     if (this.postProcess) {
@@ -1372,9 +1466,48 @@ export class GameEngine {
     }
 
     projected.sort((a, b) => a.distance - b.distance);
+    if (!this.shouldEmitHotspots(projected)) {
+      return;
+    }
     this.lastProjectedHotspots = projected;
     this.emittedEmptyHotspots = projected.length === 0;
+    this.lastHotspotEmitAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.callbacks.onHotspotsUpdated?.(projected);
+  }
+
+  private shouldEmitHotspots(next: ProjectedHotspot[]): boolean {
+    const prev = this.lastProjectedHotspots;
+    if (next.length !== prev.length) return true;
+    if (next.length === 0) return false;
+
+    for (let i = 0; i < next.length; i++) {
+      const a = prev[i];
+      const b = next[i];
+      if (
+        a.id !== b.id ||
+        a.isNearest !== b.isNearest ||
+        a.visible !== b.visible ||
+        a.label !== b.label ||
+        a.action !== b.action
+      ) {
+        return true;
+      }
+    }
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastHotspotEmitAt < 50) {
+      return false;
+    }
+
+    for (let i = 0; i < next.length; i++) {
+      const a = prev[i];
+      const b = next[i];
+      if (!b.visible) continue;
+      if (Math.abs(a.screenX - b.screenX) >= 2.5 || Math.abs(a.screenY - b.screenY) >= 2.5) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private tryClickProjectedHotspot(clientX: number, clientY: number): void {

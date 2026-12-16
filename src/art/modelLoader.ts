@@ -61,6 +61,10 @@ function sanitizeGlbMaterial(material: THREE.Material): void {
   }
   if ((material as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
     const phys = material as THREE.MeshPhysicalMaterial;
+    // Skip heavyweight WebGL clearcoat BRDF lobe on subtle matte/fabric glTF materials
+    if (Number.isFinite(phys.clearcoat) && phys.clearcoat <= 0.25) {
+      phys.clearcoat = 0;
+    }
     phys.clearcoatRoughness = Number.isFinite(phys.clearcoatRoughness)
       ? Math.max(phys.clearcoatRoughness, 0.08)
       : 0.14;

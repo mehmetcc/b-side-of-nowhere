@@ -247,18 +247,25 @@ export class PostProcessPipeline {
     const size = renderer.getSize(new THREE.Vector2());
     const width = Math.max(1, size.x);
     const height = Math.max(1, size.y);
+    const halfW = Math.max(1, Math.floor(width * 0.5));
+    const halfH = Math.max(1, Math.floor(height * 0.5));
 
-    this.composer = new EffectComposer(renderer);
+    // Disable MSAA (samples: 0) on composer render targets so multi-pass
+    // HalfFloat post-processing does not multiply fragment fill-rate 4x.
+    const composerTarget = new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.HalfFloatType,
+      samples: 0,
+    });
+    this.composer = new EffectComposer(renderer, composerTarget);
     this.renderPass = new RenderPass(scene, camera);
     this.sanitizePass = new ShaderPass(SanitizeHdrShader);
 
-    // Subtle bloom so neon signs, fairy lights, stage spots, god-rays, and lighthouse beams glow
-    // cinematically without washing out text or faces.
+    // Half-resolution bloom preserves glow softness at 1/4th the fragment cost.
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0.34,
-      0.62,
-      0.76,
+      new THREE.Vector2(halfW, halfH),
+      0.32,
+      0.58,
+      0.78,
     );
 
     this.outputPass = new OutputPass();
@@ -299,12 +306,17 @@ export class PostProcessPipeline {
     this.gradePass.uniforms.uPaperGrain.value = enabled ? 1.0 : 0.0;
   }
 
+  public setBloomEnabled(enabled: boolean): void {
+    if (this.disposed) return;
+    this.bloomPass.enabled = enabled;
+  }
+
   public setQuality(q: 'high' | 'medium'): void {
     if (this.disposed) return;
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.bloomPass.strength = q === 'high' ? 0.34 : 0.23;
-    this.bloomPass.radius = q === 'high' ? 0.62 : 0.48;
-    this.bloomPass.threshold = 0.76;
+    this.bloomPass.strength = q === 'high' ? 0.32 : 0.22;
+    this.bloomPass.radius = q === 'high' ? 0.58 : 0.45;
+    this.bloomPass.threshold = 0.78;
   }
 
   public setSize(w: number, h: number): void {
@@ -312,6 +324,10 @@ export class PostProcessPipeline {
     const safeW = Math.max(1, Math.floor(w));
     const safeH = Math.max(1, Math.floor(h));
     this.composer.setSize(safeW, safeH);
+    this.bloomPass.setSize(
+      Math.max(1, Math.floor(safeW * 0.5)),
+      Math.max(1, Math.floor(safeH * 0.5)),
+    );
     this.gradePass.uniforms.uResolution.value.set(safeW, safeH);
   }
 
